@@ -713,3 +713,23 @@ body.en-pagina { background: #f1f5fa; }
 .en-historial .suave, .en-historial .ranking, .en-historial .ranking li, .en-historial .prio-dash span { color: #12263d; }
 .en-historial .subtitulo { color: #04214a; }
 .en-historial .progreso { background: #d4dde8; }
+
+/* Gráfica de líneas: reportes por día / hora / mes */
+.graf-desliza { overflow-x: auto; min-height: 270px; -webkit-overflow-scrolling: touch; }
+.graf-linea { display: block; max-width: none; font-family: inherit; }
+.gl-guia { stroke: #c9d5e2; stroke-width: 1; stroke-dasharray: 4 5; }
+.gl-cero { stroke: #0a3a74; stroke-dasharray: none; stroke-width: 1.5; }
+.gl-vert { stroke: #e3eaf2; stroke-width: 1; }
+.gl-eje { font-size: 12px; fill: #12263d; font-weight: 600; }
+.gl-trazo { fill: none; stroke: url(#gl-linea); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 4px 6px rgba(29, 91, 209, .25)); }
+.gl-punto circle { fill: #fff; stroke: #0a3a74; stroke-width: 3; }
+.gl-vacio circle { fill: #c9d5e2; stroke: none; }
+.gl-max circle { fill: #f2b51d; stroke: #0a3a74; }
+.gl-valor { font-size: 13px; font-weight: 800; fill: #04214a; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.gl-dia { font-size: 12px; font-weight: 700; fill: #04214a; }
+.gl-dia2 { font-size: 11px; fill: #3d5a78; font-weight: 600; }
+
+.graf-caja { display: flex; align-items: stretch; }
+.graf-eje { flex: none; width: 34px; }
+.graf-caja .graf-desliza { flex: 1; min-width: 0; }
+.graf-aviso { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: #12263d; text-align: right; }

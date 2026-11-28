@@ -946,16 +946,102 @@ function barras(lista, opciones) {
     '<div class="barra-valor">' + x.total + ' <span>' + porc(x.pct) + '</span></div></div>').join('') + '</div>';
 }
 
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+/** Gráfica de líneas de reportes en el tiempo, con el día (u hora, o mes) exacto debajo de cada punto. */
 function columnas(serie, periodo) {
   if (!serie.length) return vacio('Sin reportes en este periodo.');
+  // Se dibuja después de pintar la pantalla, con el ancho real disponible
+  return '<div class="graf-caja" data-periodo="' + esc(periodo) + '" data-serie="' + esc(JSON.stringify(serie)) + '"><div class="graf-eje"></div><div class="graf-desliza"></div></div>';
+}
+
+function dibujarGraficas() {
+  $$('.graf-caja[data-serie]').forEach((caja) => {
+    const desliza = $('.graf-desliza', caja);
+    const g = svgLinea(JSON.parse(caja.dataset.serie), caja.dataset.periodo, desliza.clientWidth);
+    $('.graf-eje', caja).innerHTML = g.eje; // los números de la izquierda quedan fijos al deslizar
+    desliza.innerHTML = g.svg;
+    desliza.scrollLeft = desliza.scrollWidth; // muestra primero los días más recientes
+    const aviso = caja.nextElementSibling && caja.nextElementSibling.classList.contains('graf-aviso') ? caja.nextElementSibling : null;
+    if (desliza.scrollWidth > desliza.clientWidth + 4) {
+      if (!aviso) caja.insertAdjacentHTML('afterend', '<p class="graf-aviso">‹ Desliza hacia la izquierda para ver los días anteriores</p>');
+    } else if (aviso) aviso.remove();
+  });
+}
+let RESIZE_GRAF = null;
+window.addEventListener('resize', () => { clearTimeout(RESIZE_GRAF); RESIZE_GRAF = setTimeout(dibujarGraficas, 200); });
+
+function svgLinea(serie, periodo, anchoDisponible) {
+  const n = serie.length;
+  // Etiquetas de dos líneas: día + mes (o hora, o mes + año)
+  const etq = (e) => {
+    if (periodo === 'hoy') return [e.slice(0, 2) + ':00', ''];
+    if (periodo === 'todo') return [MESES_CORTOS[Number(e.slice(5, 7)) - 1], e.slice(0, 4)];
+    const f = new Date(e + 'T12:00:00');
+    return [e.slice(8) + ' ' + MESES_CORTOS[f.getMonth()], DIAS_CORTOS[f.getDay()]];
+  };
+  // Se dibuja al tamaño real de la pantalla (sin estirar) y, si no cabe, se desliza de lado
+  const ancho = Math.max(280, anchoDisponible || 320);
+  const PASO = periodo === 'todo' ? 80 : periodo === 'hoy' ? 50 : 52;
+  const IZQ = 22, DER = 24, ARR = 34, ALTO_G = 190, ABA = 46;
+  const W = Math.max(ancho, IZQ + DER + (n - 1) * PASO + 20);
+  const H = ARR + ALTO_G + ABA;
+  const paso = n > 1 ? (W - IZQ - DER - 20) / (n - 1) : 0;
   const max = Math.max(1, ...serie.map((x) => x.total));
-  const etiqueta = (e) => periodo === 'hoy' ? e.slice(0, 2) : periodo === 'todo' ? e.slice(5) + '/' + e.slice(2, 4) : e.slice(8);
-  const cada = serie.length > 16 ? Math.ceil(serie.length / 8) : 1;
-  return '<div class="columnas">' + serie.map((x, i) =>
-    '<div class="col" title="' + esc(x.etiqueta + ': ' + x.total + ' reportes') + '">' +
-    '<div class="col-valor">' + (x.total ? x.total : '') + '</div>' +
-    '<div class="col-barra" style="height:' + (x.total ? Math.max(3, x.total * 100 / max) : 0) + '%"></div>' +
-    '<div class="col-etq">' + (i % cada === 0 ? esc(etiqueta(x.etiqueta)) : '') + '</div></div>').join('') + '</div>';
+  const tope = max <= 4 ? max + 1 : Math.ceil(max * 1.15);
+  const X = (i) => IZQ + 10 + (n > 1 ? i * paso : (W - IZQ - DER - 20) / 2);
+  const Y = (v) => ARR + ALTO_G - (v / tope) * ALTO_G;
+  const pts = serie.map((x, i) => [X(i), Y(x.total)]);
+
+  // Curva suave que no baja de cero (monótona)
+  function curva(p) {
+    if (p.length < 2) return '';
+    const m = [], d = [];
+    for (let i = 0; i < p.length - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+    m[0] = d[0]; m[p.length - 1] = d[d.length - 1];
+    for (let i = 1; i < p.length - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    let c = 'M' + p[0][0].toFixed(1) + ' ' + p[0][1].toFixed(1);
+    for (let i = 0; i < p.length - 1; i++) {
+      const h = (p[i + 1][0] - p[i][0]) / 3;
+      c += ' C' + (p[i][0] + h).toFixed(1) + ' ' + (p[i][1] + m[i] * h).toFixed(1) + ' ' + (p[i + 1][0] - h).toFixed(1) + ' ' + (p[i + 1][1] - m[i + 1] * h).toFixed(1) + ' ' + p[i + 1][0].toFixed(1) + ' ' + p[i + 1][1].toFixed(1);
+    }
+    return c;
+  }
+  const linea = curva(pts);
+  const base = Y(0);
+  const area = linea ? linea + ' L' + pts[n - 1][0].toFixed(1) + ' ' + base + ' L' + pts[0][0].toFixed(1) + ' ' + base + ' Z' : '';
+
+  // Líneas guía horizontales con su número
+  const marcas = [];
+  const salto = Math.max(1, Math.ceil(tope / 4));
+  for (let v = 0; v <= tope; v += salto) marcas.push(v);
+  let svg = '<svg class="graf-linea" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Reportes ' + (periodo === 'hoy' ? 'por hora' : periodo === 'todo' ? 'por mes' : 'por día') + '">' +
+    '<defs><linearGradient id="gl-area" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#1d5bd1" stop-opacity=".32"/><stop offset="1" stop-color="#1d5bd1" stop-opacity="0"/></linearGradient>' +
+    '<linearGradient id="gl-linea" x1="0" x2="1"><stop offset="0" stop-color="#0a3a74"/><stop offset="1" stop-color="#1d5bd1"/></linearGradient></defs>';
+  let eje = '<svg class="graf-linea" width="34" height="' + H + '" viewBox="0 0 34 ' + H + '" aria-hidden="true">';
+  marcas.forEach((v) => {
+    svg += '<line x1="0" x2="' + (W - DER) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" class="gl-guia' + (v === 0 ? ' gl-cero' : '') + '"/>';
+    eje += '<text x="28" y="' + (Y(v) + 4) + '" class="gl-eje" text-anchor="end">' + v + '</text>';
+  });
+  eje += '</svg>';
+  // Línea vertical suave en cada punto, para seguir la fecha
+  pts.forEach(([x]) => { svg += '<line x1="' + x + '" x2="' + x + '" y1="' + ARR + '" y2="' + base + '" class="gl-vert"/>'; });
+  if (area) svg += '<path d="' + area + '" fill="url(#gl-area)"/>';
+  if (linea) svg += '<path d="' + linea + '" class="gl-trazo"/>';
+  const iMax = serie.reduce((a, x, i) => (x.total > serie[a].total ? i : a), 0);
+  serie.forEach((x, i) => {
+    const [px, py] = pts[i];
+    const [l1, l2] = etq(x.etiqueta);
+    const tit = (periodo === 'hoy' ? 'Hora ' + l1 : periodo === 'todo' ? l1 + ' ' + l2 : l2 + ' ' + l1) + ': ' + x.total + (x.total === 1 ? ' reporte' : ' reportes');
+    svg += '<g class="gl-punto' + (x.total ? '' : ' gl-vacio') + (x.total && i === iMax ? ' gl-max' : '') + '"><title>' + esc(tit) + '</title>' +
+      '<circle cx="' + px + '" cy="' + py + '" r="' + (x.total ? 6 : 3.5) + '"/>' +
+      (x.total ? '<text x="' + px + '" y="' + (py - 13) + '" class="gl-valor" text-anchor="middle">' + x.total + '</text>' : '') + '</g>' +
+      '<text x="' + px + '" y="' + (base + 20) + '" class="gl-dia" text-anchor="middle">' + esc(l1) + '</text>' +
+      (l2 ? '<text x="' + px + '" y="' + (base + 36) + '" class="gl-dia2" text-anchor="middle">' + esc(l2) + '</text>' : '');
+  });
+  svg += '</svg>';
+  return { svg, eje };
 }
 
 async function vistaDashboard(periodo) {
@@ -1013,6 +1099,7 @@ async function vistaDashboard(periodo) {
   html += '<p class="suave pequeno">Efectividad = solicitudes cerradas por el líder ÷ solicitudes del periodo que no fueron canceladas. ' +
     'Tiempo de cierre = desde que se reporta hasta que el líder la cierra.</p>';
   pintar(html);
+  dibujarGraficas();
   conectarBotonPdf();
 }
 
