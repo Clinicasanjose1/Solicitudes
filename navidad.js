@@ -17,12 +17,34 @@
   if (!enTemporada && !forzar) return;
   // Decoraciones navideñas en toda la app (ver "Decoración navideña" en styles.css)
   document.documentElement.classList.add('es-navidad');
-  // Si la app se abrió desde una notificación, ir directo a la solicitud sin intro
-  if (!forzar && location.hash.indexOf('#/solicitud/') === 0) return;
   if (/[?&]intro=0/.test(q)) return; // decoraciones sí, intro no
-  // La intro sale una vez al día por dispositivo (la primera vez que se abre la app ese día)
-  var CLAVE = 'csj_introNavidad', HOY = hoy.getFullYear() + '-' + (hoy.getMonth() + 1) + '-' + hoy.getDate();
-  try { if (!forzar && localStorage.getItem(CLAVE) === HOY) return; localStorage.setItem(CLAVE, HOY); } catch (e) { /* sin almacenamiento */ }
+
+  // La intro sale cada vez que se abre o se recarga la app, y también al volver a la app
+  // después de haberla dejado en segundo plano (por lo menos 30 segundos).
+  // Si la app se abrió tocando una notificación, va directo a la solicitud sin intro.
+  if (forzar || location.hash.indexOf('#/solicitud/') !== 0) mostrarIntro();
+  var oculta = 0, eligiendoArchivo = false;
+  // Al elegir una foto o abrir la cámara la app queda en segundo plano: al volver no se muestra la intro
+  document.addEventListener('click', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (!t) return;
+    var etiqueta = t.closest('label');
+    if (t.closest('input[type=file], .avatar-editable, .campo-foto') || (etiqueta && etiqueta.querySelector('input[type=file]'))) eligiendoArchivo = true;
+  }, true);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && eligiendoArchivo) { eligiendoArchivo = false; oculta = 0; return; }
+    if (document.visibilityState === 'hidden') { oculta = Date.now(); return; }
+    if (!oculta || Date.now() - oculta < 30000) return;
+    oculta = 0;
+    setTimeout(function () {
+      if (location.hash.indexOf('#/solicitud/') === 0) return;               // vino de una notificación
+      if (document.querySelector('#modal:not([hidden]) .modal-caja')) return; // tenía una ventana abierta
+      mostrarIntro();
+    }, 350);
+  });
+
+  function mostrarIntro() {
+  if (document.getElementById('nv')) return;
 
   var css = [
     '#nv{position:fixed;inset:0;z-index:99999;overflow:hidden;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;',
@@ -266,4 +288,5 @@
       });
     } else arrancar();
   });
+  }
 })();

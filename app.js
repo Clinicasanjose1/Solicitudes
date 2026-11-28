@@ -471,14 +471,15 @@ function textoNotif() {
 function heroInicio(u, c) {
   const nombre = nombreSaludo(u);
   const hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
-  const oscuro = esAdmin();
+  const oscuro = false; // el Admin usa el mismo encabezado claro de los líderes
   let desc, cifras = [];
   if (u.rol === 'Área') desc = 'Reporta daños o necesidades y da seguimiento a las solicitudes de tu área.';
-  else if (oscuro) desc = 'Panel de gestión y seguimiento de solicitudes';
+  else if (esAdmin()) desc = 'Panel de gestión y seguimiento de solicitudes';
   else if (esLider()) desc = 'Asigna y da seguimiento a las actividades de ' + u.modulo + '.';
   else desc = 'Gestiona tus actividades y mantente informado sobre las solicitudes de la clínica.';
-  if (esLider()) cifras = [[c.pendientes, 'Por asignar', ICO.actividades, '#/administrar/por-asignar'], [c.enCurso, 'En curso', ICO.reloj, '#/administrar/en-curso'], [c.porConfirmar, 'Por confirmar', ICO.confirmar, '#/administrar/por-confirmar']];
-  else if (esPersonal() && !oscuro) cifras = [[c.activas, 'Por hacer', ICO.actividades, '#/administrar'], [c.abiertos, 'En trámite', ICO.reloj, '#/mis-reportes']];
+  if (esAdmin()) cifras = [[c.abiertos, 'Mis reportes en trámite', ICO.reportar, '#/mis-reportes']];
+  else if (esLider()) cifras = [[c.pendientes, 'Por asignar', ICO.actividades, '#/administrar/por-asignar'], [c.enCurso, 'En curso', ICO.reloj, '#/administrar/en-curso'], [c.porConfirmar, 'Por confirmar', ICO.confirmar, '#/administrar/por-confirmar']];
+  else if (esPersonal() && !esAdmin()) cifras = [[c.activas, 'Por hacer', ICO.actividades, '#/administrar'], [c.abiertos, 'En trámite', ICO.reloj, '#/mis-reportes']];
   const cifrasHtml = cifras.map(([n, t, ico, href]) => '<a class="cifra" href="' + href + '"><span class="cifra-ico">' + ico + '</span>' +
     '<span class="cifra-txt"><strong>' + (n || 0) + '</strong>' + esc(t) + '</span><span class="cifra-ir">' + ICO.flecha + '</span></a>').join('');
   return '<section class="hero2 ' + (oscuro ? 'hero-oscuro' : 'hero-claro') + (esAdmin() ? ' rol-admin' : esLider() ? ' rol-lider' : '') + '">' +

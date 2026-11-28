@@ -692,11 +692,7 @@ body.en-pagina { background: #f1f5fa; }
   background: linear-gradient(180deg, #e9b52c 0%, #c8901a 55%, #9a680a 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
   text-shadow: none; font-weight: 800; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .7)); }
-/* En el Admin (fondo azul oscuro) el nombre va sobre una placa blanca para que se lea en azul oscuro */
-.hero2.rol-admin .hero2-nombre { background: rgba(255, 255, 255, .96); border: 1.5px solid #111; border-radius: 18px; padding: 12px 20px 14px;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .3); }
-.hero2.rol-admin .hero2-nombre .hola { color: #0a3a74; -webkit-text-fill-color: #0a3a74; }
-.hero2.rol-lider .hero2-cargo { background-image: linear-gradient(180deg, #d9a01c 0%, #b07a0c 55%, #845400 100%);
+.hero2.rol-lider .hero2-cargo, .hero2.rol-admin .hero2-cargo { background-image: linear-gradient(180deg, #d9a01c 0%, #b07a0c 55%, #845400 100%);
   filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px rgba(255, 255, 255, .9)); }
 
 /* Descargar historial en PDF: elegir qué incluir */
