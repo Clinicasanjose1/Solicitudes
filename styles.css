@@ -662,3 +662,21 @@ body.en-pagina { background: #f1f5fa; }
 /* El selector de foto queda invisible pero tocable desde el botón de la cámara (funciona en iPhone y Android) */
 .input-avatar { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none; }
 .avatar-editable { cursor: pointer; }
+
+/* ============ v7: bordes negros en lo que se toca y nombres en dorado ============ */
+/* Tarjetas de actividades: borde negro alrededor y la franja de color de la prioridad por dentro */
+.act { border: 1.5px solid #111; box-shadow: inset 7px 0 0 var(--c), 0 6px 18px rgba(10, 58, 116, .14); padding-left: 18px; }
+/* Tarjetas grandes del inicio, filas del Admin y cifras */
+.tg, .fila-op, .cifra { border: 1.5px solid #111; }
+/* Pestañas (Nuevo reporte / Mis reportes, Por asignar, En curso, Historial…) */
+.pestanas a, .pest-act a { border: 1.5px solid #111; }
+.pestanas a.activa, .pest-act a.activa { border-color: #111; }
+
+/* Nombres en dorado: líderes y Admin; en el Admin también "Gerente Financiero" */
+.hero2.rol-lider .nom, .hero2.rol-admin .nom, .hero2.rol-admin .hero2-cargo {
+  background: linear-gradient(180deg, #e9b52c 0%, #c8901a 55%, #a06c0c 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  text-shadow: none; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .6)) drop-shadow(0 2px 3px rgba(80, 50, 0, .25)); }
+.hero2.rol-admin .nom, .hero2.rol-admin .hero2-cargo {
+  background-image: linear-gradient(180deg, #fff0b3 0%, #ffd34d 45%, #e0a526 100%); filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .35)); }
+.hero2.rol-admin .hero2-cargo { font-weight: 800; }

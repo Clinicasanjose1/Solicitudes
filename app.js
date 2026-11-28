@@ -481,7 +481,7 @@ function heroInicio(u, c) {
   else if (esPersonal() && !oscuro) cifras = [[c.activas, 'Por hacer', ICO.actividades, '#/administrar'], [c.abiertos, 'En trámite', ICO.reloj, '#/mis-reportes']];
   const cifrasHtml = cifras.map(([n, t, ico, href]) => '<a class="cifra" href="' + href + '"><span class="cifra-ico">' + ico + '</span>' +
     '<span class="cifra-txt"><strong>' + (n || 0) + '</strong>' + esc(t) + '</span><span class="cifra-ir">' + ICO.flecha + '</span></a>').join('');
-  return '<section class="hero2 ' + (oscuro ? 'hero-oscuro' : 'hero-claro') + '">' +
+  return '<section class="hero2 ' + (oscuro ? 'hero-oscuro' : 'hero-claro') + (esAdmin() ? ' rol-admin' : esLider() ? ' rol-lider' : '') + '">' +
     '<div class="hero2-foto"></div><span class="nv-nieve" aria-hidden="true"></span>' +
     '<div class="hero2-int">' +
     '<div class="hero2-texto">' +
