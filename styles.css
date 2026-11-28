@@ -705,3 +705,11 @@ body.en-pagina { background: #f1f5fa; }
 .pdf-tipo input:checked + span::before { background: #0a3a74; box-shadow: inset 0 0 0 3px #fff; }
 .pdf-tipo input:focus-visible + span { outline: 3px solid #1d5bd1; outline-offset: 2px; }
 .pdf-tipo small { color: #33475b; font-size: 12.5px; line-height: 1.35; }
+
+/* Historial del Admin: textos pequeños con color más intenso */
+.en-historial .kpi-titulo { color: #0a3a74; font-weight: 700; font-size: 14px; }
+.en-historial .kpi-valor, .en-historial .dash-modulo { color: #04214a; }
+.en-historial .kpi-nota, .en-historial .dash-detalle { color: #12263d; font-weight: 600; }
+.en-historial .suave, .en-historial .ranking, .en-historial .ranking li, .en-historial .prio-dash span { color: #12263d; }
+.en-historial .subtitulo { color: #04214a; }
+.en-historial .progreso { background: #d4dde8; }
