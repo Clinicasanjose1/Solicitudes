@@ -1034,7 +1034,7 @@ function fechaDia(k) {
 const ICONO_PDF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function botonPdf() {
-  return '<button type="button" class="btn btn-sec btn-ancho btn-pdf" id="btn-pdf">' + ICONO_PDF + 'Descargar PDF de actividades terminadas</button>';
+  return '<button type="button" class="btn btn-sec btn-ancho btn-pdf" id="btn-pdf">' + ICONO_PDF + 'Descargar historial en PDF</button>';
 }
 function conectarBotonPdf() { const b = $('#btn-pdf'); if (b) b.addEventListener('click', abrirDescargaPdf); }
 
@@ -1048,14 +1048,18 @@ function abrirDescargaPdf() {
     'semana-anterior': [diaLocal(new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 7)), diaLocal(new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 1))],
     'este-mes': [diaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), diaLocal(hoy)],
     'mes-anterior': [diaLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), diaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 0))],
-    'este-ano': [diaLocal(new Date(hoy.getFullYear(), 0, 1)), diaLocal(hoy)]
+    'este-ano': [diaLocal(new Date(hoy.getFullYear(), 0, 1)), diaLocal(hoy)],
+    'todo': ['2000-01-01', diaLocal(hoy)]
   };
-  const m = abrirModal('<h3>Descargar actividades terminadas</h3>' +
-    '<p class="suave">El PDF incluye las solicitudes cerradas (confirmadas por el líder) según su fecha de cierre.</p>' +
+  const m = abrirModal('<h3>Descargar historial en PDF</h3>' +
+    '<div class="pdf-tipo" role="radiogroup" aria-label="Qué descargar">' +
+      '<label><input type="radio" name="pdf-tipo" value="todos" checked><span><strong>Todos los reportes</strong><small>Cualquier estado: pendientes, asignados, en proceso, por confirmar, cerrados y cancelados. Según la fecha del reporte.</small></span></label>' +
+      '<label><input type="radio" name="pdf-tipo" value="terminadas"><span><strong>Solo actividades terminadas</strong><small>Las cerradas (confirmadas por el líder), según la fecha de cierre.</small></span></label>' +
+    '</div>' +
     (esAdmin() ? '<label>Módulo<select id="pdf-modulo"><option value="Todos">Todos los módulos</option>' +
       E.config.modulos.map((x) => '<option>' + esc(x) + '</option>').join('') + '</select></label>' :
       '<p>Módulo: <strong>' + esc(E.usuario.modulo) + '</strong></p>') +
-    '<div class="atajos-fecha"><button type="button" data-r="esta-semana">Esta semana</button><button type="button" data-r="semana-anterior">Semana anterior</button><button type="button" data-r="este-mes" class="activo">Este mes</button><button type="button" data-r="mes-anterior">Mes anterior</button><button type="button" data-r="este-ano">Este año</button></div>' +
+    '<div class="atajos-fecha"><button type="button" data-r="esta-semana">Esta semana</button><button type="button" data-r="semana-anterior">Semana anterior</button><button type="button" data-r="este-mes" class="activo">Este mes</button><button type="button" data-r="mes-anterior">Mes anterior</button><button type="button" data-r="este-ano">Este año</button><button type="button" data-r="todo">Todo</button></div>' +
     '<div class="fila-fechas"><label>Desde<input type="date" id="pdf-desde" value="' + rangos['este-mes'][0] + '"></label>' +
     '<label>Hasta<input type="date" id="pdf-hasta" value="' + rangos['este-mes'][1] + '"></label></div>' +
     '<div class="modal-botones"><button type="button" class="btn btn-sec" id="modal-no">Cancelar</button>' +
@@ -1070,14 +1074,15 @@ function abrirDescargaPdf() {
     try {
       const desde = $('#pdf-desde', m).value, hasta = $('#pdf-hasta', m).value;
       if (!desde || !hasta) throw new Error('Elija las dos fechas');
-      const datos = await api('terminadas', { desde, hasta, modulo: esAdmin() ? $('#pdf-modulo', m).value : '' });
-      if (!datos.lista.length) throw new Error('No hay actividades terminadas en ese rango de fechas.');
+      const todos = $('input[name=pdf-tipo]:checked', m).value === 'todos';
+      const datos = await api('terminadas', { desde, hasta, todos, modulo: esAdmin() ? $('#pdf-modulo', m).value : '' });
+      if (!datos.lista.length) throw new Error(todos ? 'No hay reportes en ese rango de fechas.' : 'No hay actividades terminadas en ese rango de fechas.');
       const bytes = await construirPdfTerminadas(datos);
-      const nombre = ('actividades-terminadas_' + datos.modulo + '_' + datos.desde + '_a_' + datos.hasta)
+      const nombre = ((todos ? 'historial-reportes_' : 'actividades-terminadas_') + datos.modulo + '_' + (datos.desde <= '2000-01-01' ? 'desde-el-inicio' : datos.desde) + '_a_' + datos.hasta)
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_.-]+/g, '-').toLowerCase() + '.pdf';
       descargarArchivo(bytes, nombre);
       cerrarModal();
-      toast('PDF descargado: ' + datos.lista.length + ' actividades');
+      toast('PDF descargado: ' + datos.lista.length + (todos ? ' reportes' : ' actividades'));
     } catch (e) { mostrarError(e.message); }
   }));
 }
@@ -1101,91 +1106,129 @@ function fechaCorta2(k) { const [a, m, d] = k.split('-'); return d + '/' + m + '
 
 const COLOR_PRIORIDAD_PDF = { Urgente: [192, 57, 43], Alta: [214, 110, 20], Media: [150, 115, 0], Baja: [47, 116, 208] };
 
+const COLOR_ESTADO_PDF = { 'Pendiente': [196, 94, 0], 'Reabierta': [196, 94, 0], 'Asignada': [20, 80, 184], 'En proceso': [20, 80, 184],
+  'Por confirmar': [110, 60, 170], 'Cerrada': [25, 120, 60], 'Cancelada': [90, 90, 90] };
+
 async function construirPdfTerminadas(datos) {
   const { PDFSimple } = await import('./pdf.js');
-  const AZUL = [0, 51, 90], GRIS = [93, 107, 114], TEXTO = [29, 42, 48];
+  const AZUL = [0, 51, 90], NEGRO = [0, 0, 0], LINEA = [0, 40, 80];
   const pdf = new PDFSimple(842, 595); // A4 horizontal
   const M = 28, ANCHO = 842 - 2 * M, PIE = 560;
   let logo = null;
   try { logo = pdf.agregarImagen(new Uint8Array(await (await fetch('logo-pdf.jpg')).arrayBuffer()), 160, 160); } catch (e) { /* sin logo */ }
 
+  const todos = !!datos.todos;
   const lista = datos.lista;
   const horas = lista.map((x) => x.horas).filter((h) => h !== null);
   const promedio = horas.length ? horas.reduce((a, b) => a + b, 0) / horas.length : null;
-  const rango = 'Cerradas del ' + fechaCorta2(datos.desde) + ' al ' + fechaCorta2(datos.hasta);
+  const desdeInicio = datos.desde <= '2000-01-01';
+  const rango = (todos ? 'Reportados ' : 'Cerradas ') + (desdeInicio ? 'desde el inicio hasta el ' + fechaCorta2(datos.hasta) : 'del ' + fechaCorta2(datos.desde) + ' al ' + fechaCorta2(datos.hasta));
   const moduloTxt = datos.modulo === 'Todos' ? 'Todos los módulos' : datos.modulo;
+  const titulo = todos ? 'Historial de reportes' : 'Actividades terminadas';
 
-  const columnas = [
+  const columnas = todos ? [
+    { t: 'ID', w: 46 }, { t: 'Fechas', w: 82 }, { t: 'Área / reportó', w: 86 }, { t: 'Ubicación', w: 92 },
+    { t: 'Módulo / tipo', w: 88 }, { t: 'Prioridad', w: 46 }, { t: 'Estado', w: 58 }, { t: 'Descripción', w: 110 }, { t: 'Trabajo realizado', w: 112 }, { t: 'Técnico', w: 66 }
+  ] : [
     { t: 'ID', w: 46 }, { t: 'Fechas', w: 82 }, { t: 'Área / reportó', w: 92 }, { t: 'Ubicación', w: 98 },
     { t: 'Módulo / tipo', w: 92 }, { t: 'Prioridad', w: 44 }, { t: 'Descripción', w: 124 }, { t: 'Trabajo realizado', w: 132 }, { t: 'Técnico', w: 76 }
   ];
+  const COL_PRIO = 5, COL_ESTADO = todos ? 6 : -1;
   const TAM = 7.6, LH = 9.4, PAD = 4;
 
-  const celdas = (x) => [
-    x.id,
-    'Rep.: ' + fechaPdf(x.fechaReporte, true, true) + '\nCerr.: ' + fechaPdf(x.fechaCierre, true, true) + '\nTiempo: ' + duracion(x.horas),
-    x.area + (x.reportadoPor ? '\n' + x.reportadoPor : ''),
-    (x.torre ? x.torre.split(',')[0] + (x.servicio ? ' · ' + x.servicio : '') + '\n' : (x.servicio ? x.servicio + '\n' : '')) + 'Piso ' + x.piso + ' · ' + x.ubicacion,
-    x.modulo + '\n' + x.tipo,
-    x.prioridad,
-    x.descripcion,
-    (x.trabajo || '') + (x.comentario ? '\nComentario del líder: ' + x.comentario : ''),
-    x.tecnico
-  ];
+  const celdas = (x) => {
+    const fechas = 'Rep.: ' + fechaPdf(x.fechaReporte, true, true) +
+      (x.fechaCierre ? '\nCerr.: ' + fechaPdf(x.fechaCierre, true, true) + '\nTiempo: ' + duracion(x.horas) : '');
+    const c = [
+      x.id, fechas,
+      x.area + (x.reportadoPor ? '\n' + x.reportadoPor : ''),
+      (x.torre ? x.torre.split(',')[0] + (x.servicio ? ' · ' + x.servicio : '') + '\n' : (x.servicio ? x.servicio + '\n' : '')) + 'Piso ' + x.piso + ' · ' + x.ubicacion,
+      x.modulo + '\n' + x.tipo,
+      x.prioridad
+    ];
+    if (todos) c.push(x.estado || '');
+    c.push(x.descripcion, (x.trabajo || '') + (x.comentario ? '\nComentario del líder: ' + x.comentario : ''), x.tecnico || (todos ? 'Sin asignar' : ''));
+    return c;
+  };
 
+  // Líneas verticales entre columnas, de arriba a abajo de la fila
+  function lineasColumnas(y0, y1, color, grosor) {
+    let cx = M;
+    columnas.forEach((c, j) => { if (j > 0) pdf.linea(cx, y0, cx, y1, color, grosor); cx += c.w; });
+  }
   function encabezadoTabla(y) {
     pdf.rect(M, y, ANCHO, 20, AZUL);
     let cx = M;
     columnas.forEach((c) => { pdf.texto(cx + PAD, y + 13.5, c.t, 8, { negrita: true, color: [255, 255, 255] }); cx += c.w; });
+    lineasColumnas(y, y + 20, [255, 255, 255], 0.5);
     return y + 20;
   }
   function nuevaPagina(primera) {
     pdf.nuevaPagina();
     if (primera) {
       if (logo) pdf.imagen(logo, M, 22, 46, 46);
-      pdf.texto(M + 58, 42, 'Actividades terminadas', 19, { negrita: true, color: AZUL });
-      pdf.texto(M + 58, 60, (CFG.NOMBRE_CLINICA || 'Clínica San José de Cúcuta') + '  ·  ' + moduloTxt, 10, { color: GRIS });
-      pdf.texto(M + ANCHO, 42, rango, 10.5, { negrita: true, color: TEXTO, alinear: 'derecha' });
-      pdf.texto(M + ANCHO, 60, 'Generado el ' + fechaPdf(new Date().toISOString(), true) + ' por ' + (datos.generadoPor || ''), 8.5, { color: GRIS, alinear: 'derecha' });
+      pdf.texto(M + 58, 42, titulo, 19, { negrita: true, color: AZUL });
+      pdf.texto(M + 58, 60, (CFG.NOMBRE_CLINICA || 'Clínica San José de Cúcuta') + '  ·  ' + moduloTxt, 10, { color: NEGRO });
+      pdf.texto(M + ANCHO, 42, rango, 10.5, { negrita: true, color: NEGRO, alinear: 'derecha' });
+      pdf.texto(M + ANCHO, 60, 'Generado el ' + fechaPdf(new Date().toISOString(), true) + ' por ' + (datos.generadoPor || ''), 8.5, { color: NEGRO, alinear: 'derecha' });
       pdf.linea(M, 78, M + ANCHO, 78, AZUL, 1.2);
-      let resumen = 'Total: ' + lista.length + ' actividades terminadas   ·   Tiempo promedio de cierre: ' + duracion(promedio);
+      let resumen;
+      if (todos) {
+        const cuenta = (est) => lista.filter((x) => est.indexOf(x.estado) >= 0).length;
+        resumen = 'Total: ' + lista.length + ' reportes   ·   Pendientes: ' + cuenta(['Pendiente', 'Reabierta']) +
+          '   ·   En curso: ' + cuenta(['Asignada', 'En proceso']) + '   ·   Por confirmar: ' + cuenta(['Por confirmar']) +
+          '   ·   Cerradas: ' + cuenta(['Cerrada']) + '   ·   Canceladas: ' + cuenta(['Cancelada']);
+      } else {
+        resumen = 'Total: ' + lista.length + ' actividades terminadas   ·   Tiempo promedio de cierre: ' + duracion(promedio);
+      }
       if (datos.modulo === 'Todos') {
         resumen += '   ·   ' + E.config.modulos.map((m) => m + ': ' + lista.filter((x) => x.modulo === m).length).join('   ·   ');
       }
-      pdf.texto(M, 96, resumen, 9, { negrita: true, color: TEXTO });
-      return encabezadoTabla(106);
+      const lineasResumen = pdf.partir(resumen, ANCHO, 9, true);
+      lineasResumen.forEach((l, k) => pdf.texto(M, 96 + k * 12, l, 9, { negrita: true, color: NEGRO }));
+      return encabezadoTabla(106 + (lineasResumen.length - 1) * 12);
     }
     if (logo) pdf.imagen(logo, M, 16, 24, 24);
-    pdf.texto(M + 32, 32, 'Actividades terminadas  ·  ' + moduloTxt + '  ·  ' + rango, 9, { negrita: true, color: AZUL });
+    pdf.texto(M + 32, 32, titulo + '  ·  ' + moduloTxt + '  ·  ' + rango, 9, { negrita: true, color: AZUL });
     return encabezadoTabla(48);
   }
+  function cerrarTabla(yIni, yFin) {
+    // Marco exterior de la tabla en esta página
+    pdf.linea(M, yIni, M, yFin, LINEA, 1); pdf.linea(M + ANCHO, yIni, M + ANCHO, yFin, LINEA, 1);
+    pdf.linea(M, yFin, M + ANCHO, yFin, LINEA, 1);
+  }
 
-  let y = nuevaPagina(true);
+  let y = nuevaPagina(true), yTabla = y - 20;
   lista.forEach((x, i) => {
     const textos = celdas(x);
-    let lineas = textos.map((t, j) => pdf.partir(t, columnas[j].w - 2 * PAD, TAM, j === 0 || j === 5));
+    let lineas = textos.map((t, j) => pdf.partir(t, columnas[j].w - 2 * PAD, TAM, j === 0 || j === COL_PRIO || j === COL_ESTADO));
     const maxLineas = Math.floor((PIE - 70 - 2 * PAD) / LH);
     lineas = lineas.map((l) => l.length > maxLineas ? l.slice(0, maxLineas - 1).concat(['(continúa en la hoja de cálculo)']) : l);
     const alto = Math.max(...lineas.map((l) => l.length)) * LH + 2 * PAD;
-    if (y + alto > PIE) y = nuevaPagina(false);
-    if (i % 2 === 1) pdf.rect(M, y, ANCHO, alto, [242, 246, 250]);
+    if (y + alto > PIE) { cerrarTabla(yTabla, y); y = nuevaPagina(false); yTabla = y - 20; }
+    if (i % 2 === 1) pdf.rect(M, y, ANCHO, alto, [236, 242, 249]);
     let cx = M;
     lineas.forEach((ls, j) => {
-      const opc = { negrita: j === 0 || j === 5, color: j === 5 ? (COLOR_PRIORIDAD_PDF[x.prioridad] || TEXTO) : TEXTO };
+      let color = NEGRO;
+      if (j === COL_PRIO) color = COLOR_PRIORIDAD_PDF[x.prioridad] || NEGRO;
+      if (j === COL_ESTADO) color = COLOR_ESTADO_PDF[x.estado] || NEGRO;
+      const opc = { negrita: j === 0 || j === COL_PRIO || j === COL_ESTADO, color };
       ls.forEach((l, k) => pdf.texto(cx + PAD, y + PAD + 7 + k * LH, l, TAM, opc));
       cx += columnas[j].w;
     });
-    pdf.linea(M, y + alto, M + ANCHO, y + alto, [214, 223, 230], 0.5);
+    lineasColumnas(y, y + alto, LINEA, 0.5);
+    pdf.linea(M, y + alto, M + ANCHO, y + alto, LINEA, 0.9); // separación entre reportes
     y += alto;
   });
+  cerrarTabla(yTabla, y);
 
   const total = pdf.paginas.length;
   pdf.paginas.forEach((pag, i) => {
     pdf.actual = pag;
-    pdf.texto(M, 578, 'Solicitudes CSJ · ' + (CFG.NOMBRE_CLINICA || ''), 7.5, { color: GRIS });
-    pdf.texto(M + ANCHO, 578, 'Página ' + (i + 1) + ' de ' + total, 7.5, { color: GRIS, alinear: 'derecha' });
+    pdf.texto(M, 578, 'Solicitudes CSJ · ' + (CFG.NOMBRE_CLINICA || ''), 7.5, { color: NEGRO });
+    pdf.texto(M + ANCHO, 578, 'Página ' + (i + 1) + ' de ' + total, 7.5, { color: NEGRO, alinear: 'derecha' });
   });
-  return pdf.generar('Actividades terminadas - ' + moduloTxt + ' - ' + rango);
+  return pdf.generar(titulo + ' - ' + moduloTxt + ' - ' + rango);
 }
 
 // ---------------------------- notificaciones ----------------------------
