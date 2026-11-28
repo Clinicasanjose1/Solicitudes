@@ -76,7 +76,53 @@ async function api(accion, datos) {
     if (j.error === 'SESION_VENCIDA') { cerrarSesionLocal(); throw new Error('Su sesión venció. Inicie sesión de nuevo.'); }
     throw new Error(j.error || 'Error desconocido');
   }
+  // Si se cambió algo (asignar, terminar, reportar…), lo guardado deja de servir
+  if (LECTURAS.indexOf(accion) < 0 && accion !== 'registrarDispositivo') limpiarCacheApi();
   return j.datos;
+}
+
+// ---------------- rapidez: mostrar lo último guardado y actualizar por detrás ----------------
+const LECTURAS = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard', 'detalle', 'tecnicos', 'terminadas'];
+const GUARDAR_EN_CELULAR = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard'];
+let CACHE_API = (() => { try { return JSON.parse(localStorage.getItem('csj_cacheApi')) || {}; } catch (e) { return {}; } })();
+const EN_VUELO = {};
+function claveApi(accion, datos) { return accion + '|' + JSON.stringify(datos || {}); }
+function persistirCache() {
+  const o = {};
+  Object.keys(CACHE_API).forEach((k) => { if (GUARDAR_EN_CELULAR.indexOf(k.split('|')[0]) >= 0) o[k] = CACHE_API[k]; });
+  try { localStorage.setItem('csj_cacheApi', JSON.stringify(o)); } catch (e) { /* sin espacio */ }
+}
+function limpiarCacheApi() { CACHE_API = {}; try { localStorage.removeItem('csj_cacheApi'); } catch (e) { /* nada */ } }
+/** Pide al servidor; si ya hay una petición igual en camino, la reutiliza. */
+function apiFresco(accion, datos) {
+  const k = claveApi(accion, datos);
+  if (EN_VUELO[k]) return EN_VUELO[k];
+  const p = api(accion, datos).then((r) => {
+    CACHE_API[k] = { d: r, t: Date.now(), u: E.usuario && E.usuario.usuario };
+    persistirCache();
+    return r;
+  }).finally(() => { delete EN_VUELO[k]; });
+  EN_VUELO[k] = p;
+  return p;
+}
+/** Devuelve al instante lo último que se vio (si hay) y lo actualiza por detrás; si cambió, vuelve a pintar la pantalla. */
+async function apiRapido(accion, datos) {
+  const k = claveApi(accion, datos);
+  const c = CACHE_API[k];
+  if (c && (!c.u || !E.usuario || c.u === E.usuario.usuario)) {
+    if (Date.now() - c.t > 4000) {
+      const ruta = location.hash;
+      apiFresco(accion, datos).then((r) => {
+        if (JSON.stringify(r) === JSON.stringify(c.d) || location.hash !== ruta) return;
+        const activo = document.activeElement;
+        const escribiendo = activo && /INPUT|TEXTAREA|SELECT/.test(activo.tagName);
+        const buscando = $('#buscar-act') && $('#buscar-act').value;
+        if (!document.querySelector('.modal-fondo') && !escribiendo && !buscando) enrutar();
+      }).catch(() => { /* se queda lo guardado */ });
+    }
+    return c.d;
+  }
+  return apiFresco(accion, datos);
 }
 
 // ------------------------------ interfaz base ------------------------------
@@ -276,14 +322,15 @@ function actualizarContador() {
   if (lc || E.noLeidas) pintarLateral();
 }
 
+function aplicarResumen(r) {
+  E.usuario = r.usuario; E.config = r.config; E.contadores = r.contadores; E.noLeidas = r.noLeidas;
+  guardar('usuario', E.usuario); guardar('config', E.config);
+  actualizarContador();
+}
+
 async function refrescarResumen() {
   if (!E.token) return;
-  try {
-    const r = await api('inicio');
-    E.usuario = r.usuario; E.config = r.config; E.contadores = r.contadores; E.noLeidas = r.noLeidas;
-    guardar('usuario', E.usuario); guardar('config', E.config);
-    actualizarContador();
-  } catch (e) { /* silencioso */ }
+  try { aplicarResumen(await apiFresco('inicio')); } catch (e) { /* silencioso */ }
 }
 
 // -------------------------------- rutas --------------------------------
@@ -387,6 +434,7 @@ async function vistaLogin() {
 function cerrarSesionLocal() {
   E.token = null; E.usuario = null; E.noLeidas = 0;
   borrar('token'); borrar('usuario');
+  limpiarCacheApi();
   actualizarContador();
   location.hash = '#/login';
 }
@@ -466,7 +514,7 @@ async function vistaInicio() {
   ponerBarra(CFG.NOMBRE_APP || 'Solicitudes', false);
   document.body.classList.add('en-inicio');
   if (!E.usuario) cargando();
-  await refrescarResumen();
+  try { aplicarResumen(await apiRapido('inicio')); } catch (e) { if (!E.usuario) throw e; }
   const u = E.usuario;
   if (!u) throw new Error('No se pudo cargar su información. Revise la conexión.');
   const c = E.contadores || {};
@@ -586,7 +634,7 @@ async function vistaReportar() {
 async function vistaMisReportes() {
   ponerBarra('Reportar actividades', true);
   cargando();
-  const lista = await api('misReportes');
+  const lista = await apiRapido('misReportes');
   const abiertos = lista.filter((s) => ESTADOS_ABIERTOS.indexOf(s.estado) >= 0);
   const cerrados = lista.filter((s) => ESTADOS_ABIERTOS.indexOf(s.estado) < 0);
   let html = pestanasReportar('mios');
@@ -647,7 +695,7 @@ async function abrirAsignar(sol) {
     '<div class="modal-botones"><button type="button" class="btn btn-sec" id="modal-no">Cancelar</button><button type="button" class="btn btn-pri" id="asig-si">Asignar</button></div>');
   $('#modal-no', m).addEventListener('click', cerrarModal);
   try {
-    const lista = await api('tecnicos', { modulo: sol.modulo });
+    const lista = await apiRapido('tecnicos', { modulo: sol.modulo });
     $('#asig-tecnico', m).innerHTML = '<option value="">Elija una persona</option>' + lista.map((t) =>
       '<option value="' + esc(t.usuario) + '">' + esc(t.nombre) + (t.rol === 'Líder' ? ' (líder)' : '') + '</option>').join('');
   } catch (e) { mostrarError(e.message); }
@@ -670,7 +718,7 @@ async function vistaAdministrar(pestana) {
   const u = E.usuario;
   const buscador = '<label class="buscador">' + ICO.buscar + '<input type="search" id="buscar-act" placeholder="Buscar actividad…" autocomplete="off"></label>';
   if (!esLider()) {
-    const lista = await api('misActividades');
+    const lista = await apiRapido('misActividades');
     const activas = lista.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso').sort(porPrioridad);
     const otras = lista.filter((s) => !(s.estado === 'Asignada' || s.estado === 'En proceso'));
     const p = pestana === 'terminadas' ? 'terminadas' : 'activas';
@@ -682,7 +730,7 @@ async function vistaAdministrar(pestana) {
     montarLista(p === 'activas' ? activas : otras, { vacio: p === 'activas' ? 'No tiene actividades pendientes.' : 'Aún no ha terminado actividades.' });
     return;
   }
-  const [lista, mias] = await Promise.all([api('panelModulo', {}), api('misActividades')]);
+  const [lista, mias] = await Promise.all([apiRapido('panelModulo', {}), apiRapido('misActividades')]);
   const grupos = {
     'por-asignar': lista.filter((s) => s.estado === 'Pendiente' || s.estado === 'Reabierta').sort(porPrioridad),
     'en-curso': lista.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso'),
@@ -719,7 +767,7 @@ function porPrioridad(a, b) {
 async function vistaDetalle(id) {
   ponerBarra('Solicitud ' + id, true);
   cargando();
-  const s = await api('detalle', { id });
+  const s = await apiRapido('detalle', { id });
   const a = s.acciones || [];
   let html = '<article class="detalle">' +
     '<div class="detalle-cabeza"><span class="tarjeta-id">' + esc(s.id) + '</span>' + chipPrioridad(s.prioridad) + chipEstado(s.estado) + '</div>' +
@@ -804,7 +852,7 @@ function conectarAcciones(s, a) {
   });
 
   if (a.indexOf('asignar') >= 0) {
-    api('tecnicos', { modulo: s.modulo }).then((lista) => {
+    apiRapido('tecnicos', { modulo: s.modulo }).then((lista) => {
       const sel = $('#ac-tecnico');
       if (!sel) return;
       sel.innerHTML = '<option value="">Elija una persona</option>' + lista.map((t) =>
@@ -915,7 +963,7 @@ async function vistaDashboard(periodo) {
   const p = PERIODOS.some((x) => x[0] === periodo) ? periodo : 'mes';
   ponerBarra('Historial', true);
   cargando();
-  const d = await api('dashboard', { periodo: p });
+  const d = await apiRapido('dashboard', { periodo: p });
   const g = d.general;
   const unidad = p === 'hoy' ? 'por hora' : p === 'todo' ? 'por mes' : 'por día';
   const conReportes = d.areas.filter((a) => a.total > 0);
@@ -1144,7 +1192,7 @@ async function construirPdfTerminadas(datos) {
 async function vistaNotificaciones() {
   ponerBarra('Notificaciones', true);
   cargando();
-  const r = await api('notificaciones');
+  const r = await apiRapido('notificaciones');
   E.noLeidas = r.noLeidas; actualizarContador();
   let html = '<div class="notif-cabeza"><span class="suave">' + (r.noLeidas ? r.noLeidas + ' sin leer' : 'Todo al día') + '</span>' +
     (r.noLeidas ? '<button class="btn-link" id="leer-todas">Marcar todas como leídas</button>' : '') + '</div>';
@@ -1232,8 +1280,12 @@ async function activarPush(silencioso) {
     await navigator.serviceWorker.ready;
     const token = await fb.getToken(fb.messaging, { vapidKey: CFG.FIREBASE_VAPID_KEY, serviceWorkerRegistration: registro });
     if (!token) throw new Error('No se pudo obtener el permiso de notificaciones');
-    await api('registrarDispositivo', { token });
-    guardar('tokenPush', token);
+    // Solo se registra en el servidor si el dispositivo es nuevo o pasó una semana (ahorra una petición al abrir)
+    const yaRegistrado = leer('tokenPush') === token && Date.now() - (leer('tokenPushFecha') || 0) < 7 * 864e5;
+    if (!silencioso || !yaRegistrado) {
+      await api('registrarDispositivo', { token });
+      guardar('tokenPush', token); guardar('tokenPushFecha', Date.now());
+    }
     if (!silencioso) { toast('Notificaciones activadas en este dispositivo'); enrutar(); }
   } catch (e) {
     console.warn('Push:', e);
@@ -1304,8 +1356,10 @@ function iniciar() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('firebase-messaging-sw.js').catch(() => {});
   }
-  if (E.token) { refrescarResumen(); activarPush(true); }
   enrutar();
+  if (E.token) refrescarResumen(); // si ya hay una petición igual en camino, se reutiliza
+  // Las notificaciones se preparan unos segundos después, para no demorar la primera pantalla
+  if (E.token) setTimeout(() => activarPush(true), 3000);
 }
 
 iniciar();

@@ -20,6 +20,9 @@
   // Si la app se abrió desde una notificación, ir directo a la solicitud sin intro
   if (!forzar && location.hash.indexOf('#/solicitud/') === 0) return;
   if (/[?&]intro=0/.test(q)) return; // decoraciones sí, intro no
+  // La intro sale una vez al día por dispositivo (la primera vez que se abre la app ese día)
+  var CLAVE = 'csj_introNavidad', HOY = hoy.getFullYear() + '-' + (hoy.getMonth() + 1) + '-' + hoy.getDate();
+  try { if (!forzar && localStorage.getItem(CLAVE) === HOY) return; localStorage.setItem(CLAVE, HOY); } catch (e) { /* sin almacenamiento */ }
 
   var css = [
     '#nv{position:fixed;inset:0;z-index:99999;overflow:hidden;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;',
