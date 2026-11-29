@@ -581,7 +581,7 @@ async function vistaReportar() {
     cfg.prioridades.map((p) => '<label class="prio-op ' + (CLASE_PRIORIDAD[p] || '') + '"><input type="radio" name="prioridad" value="' + esc(p) + '"' + (p === 'Media' || p === 'Normal' ? ' checked' : '') + '><span>' + esc(p === 'Urgente' ? 'Urgente (afecta pacientes)' : p) + '</span></label>').join('') +
     '</div></div>' +
     '<label>Nombre de quien reporta<input name="reportadoPor" required maxlength="80" value="' + esc(leer('ultimoNombre') || '') + '" placeholder="Su nombre"></label>' +
-    campoFoto('foto', 'Foto (opcional)') +
+    campoFoto('foto', 'Fotos (opcional, hasta 3)') +
     '<button class="btn btn-pri btn-ancho" type="submit">Enviar reporte</button>' +
     '</form>');
 
@@ -622,7 +622,7 @@ async function vistaReportar() {
     if (faltan.length) { mostrarError('Falta: ' + faltan.join(', ')); return; }
     await conBoton($('button[type=submit]', f), 'Enviando…', async () => {
       try {
-        datos.foto = await fotoDe(f, 'foto');
+        datos.fotos = await fotosDe(f, 'foto');
         const r = await api('crearSolicitud', datos);
         guardar('ultimoNombre', datos.reportadoPor.trim());
         toast('Reporte ' + r.id + ' enviado. El líder de ' + datos.modulo + ' ya fue notificado.');
@@ -765,6 +765,13 @@ function porPrioridad(a, b) {
 }
 
 // ------------------------------- detalle -------------------------------
+/** Fotos de una solicitud: una sola se ve grande; dos o tres, en cuadrícula. Al tocarlas se abren completas. */
+function galeria(fotos, alt) {
+  if (!fotos.length) return '';
+  return '<div class="galeria galeria-' + Math.min(fotos.length, 3) + '">' + fotos.map((u, i) =>
+    '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img class="foto" src="' + esc(u) + '" alt="' + esc(alt) + (fotos.length > 1 ? ' ' + (i + 1) : '') + '" loading="lazy" referrerpolicy="no-referrer"></a>').join('') + '</div>';
+}
+
 async function vistaDetalle(id) {
   ponerBarra('Solicitud ' + id, true);
   cargando();
@@ -780,10 +787,10 @@ async function vistaDetalle(id) {
     dato('Fecha', fechaCorta(s.fecha)) + 
     (s.tecnicoNombre ? dato('Atiende', s.tecnicoNombre) : '') + '</dl>' +
     '<h3 class="subtitulo">Descripción</h3><p class="texto-largo">' + esc(s.descripcion) + '</p>' +
-    (s.foto ? '<a href="' + esc(s.foto) + '" target="_blank" rel="noopener"><img class="foto" src="' + esc(s.foto) + '" alt="Foto del reporte" loading="lazy" referrerpolicy="no-referrer"></a>' : '');
+    galeria(s.fotos || (s.foto ? [s.foto] : []), 'Foto del reporte');
   if (s.trabajo) {
     html += '<h3 class="subtitulo">Trabajo realizado</h3><p class="texto-largo">' + esc(s.trabajo) + '</p>' +
-      (s.fotoEvidencia ? '<a href="' + esc(s.fotoEvidencia) + '" target="_blank" rel="noopener"><img class="foto" src="' + esc(s.fotoEvidencia) + '" alt="Foto de evidencia" loading="lazy" referrerpolicy="no-referrer"></a>' : '');
+      galeria(s.fotosEvidencia || (s.fotoEvidencia ? [s.fotoEvidencia] : []), 'Foto de evidencia');
   }
   if (s.comentario) html += '<h3 class="subtitulo">' + (s.estado === 'Cerrada' ? 'Comentario del líder' : 'Lo que pidió corregir el líder') + '</h3><p class="texto-largo">' + esc(s.comentario) + '</p>';
   html += '</article>';
@@ -808,7 +815,7 @@ function panelAcciones(s, a) {
   if (a.indexOf('terminar') >= 0) {
     h += '<form class="accion-bloque" id="form-terminar" novalidate><h3>Terminar actividad</h3>' +
       '<label>Trabajo realizado<textarea name="trabajo" rows="3" required maxlength="1500" placeholder="Describa lo que hizo"></textarea></label>' +
-      campoFoto('evidencia', 'Foto de evidencia (recomendada)') +
+      campoFoto('evidencia', 'Fotos de evidencia (recomendadas, hasta 3)') +
       '<button class="btn btn-ok btn-ancho" type="submit">Marcar como terminada</button></form>';
   }
   if (a.indexOf('asignar') >= 0) {
@@ -874,8 +881,8 @@ function conectarAcciones(s, a) {
       if (!ft.trabajo.value.trim()) { mostrarError('Describa el trabajo realizado'); return; }
       await conBoton($('button[type=submit]', ft), 'Enviando…', async () => {
         try {
-          const foto = await fotoDe(ft, 'evidencia');
-          await api('terminar', { id: s.id, trabajo: ft.trabajo.value, foto });
+          const fotos = await fotosDe(ft, 'evidencia');
+          await api('terminar', { id: s.id, trabajo: ft.trabajo.value, fotos });
           hecho('Actividad terminada. El líder fue notificado para confirmarla.');
         } catch (e) { mostrarError(e.message); }
       });
@@ -884,26 +891,46 @@ function conectarAcciones(s, a) {
 }
 
 // ------------------------------- fotos -------------------------------
+const MAX_FOTOS = 3;
+/** Campo para adjuntar hasta 3 fotos (cámara o galería), con miniaturas para quitarlas. */
 function campoFoto(nombre, etiqueta) {
-  return '<div class="campo"><span class="etiqueta">' + esc(etiqueta) + '</span>' +
-    '<label class="foto-btn"><input type="file" name="' + nombre + '" accept="image/*" capture="environment" hidden>' +
-    '<span>Tomar o elegir foto</span></label><div class="foto-previa" data-previa="' + nombre + '"></div></div>';
+  return '<div class="campo campo-fotos" data-fotos="' + nombre + '"><span class="etiqueta">' + esc(etiqueta) + '</span>' +
+    '<div class="fotos-grid" data-previa="' + nombre + '"></div>' +
+    '<label class="foto-btn"><input type="file" name="' + nombre + '" accept="image/*" multiple hidden>' +
+    '<span class="foto-btn-txt">' + ICO.camara + ' Agregar foto</span><small class="foto-cuenta">0 de ' + MAX_FOTOS + '</small></label></div>';
 }
 function conectarFoto(form, nombre) {
   const input = form.querySelector('input[name=' + nombre + ']');
-  const previa = form.querySelector('[data-previa=' + nombre + ']');
+  const grid = form.querySelector('[data-previa=' + nombre + ']');
+  const boton = input.closest('.foto-btn');
+  form._fotos = form._fotos || {};
+  const lista = form._fotos[nombre] = [];
+  function pintarFotos() {
+    grid.innerHTML = lista.map((f, i) => '<div class="foto-mini"><img src="' + f.url + '" alt="Foto ' + (i + 1) + '">' +
+      '<button type="button" class="foto-quitar" data-i="' + i + '" aria-label="Quitar foto ' + (i + 1) + '">×</button></div>').join('');
+    $$('.foto-quitar', grid).forEach((b) => b.addEventListener('click', () => {
+      const [q] = lista.splice(Number(b.dataset.i), 1); URL.revokeObjectURL(q.url); pintarFotos();
+    }));
+    $('.foto-cuenta', boton).textContent = lista.length + ' de ' + MAX_FOTOS;
+    $('.foto-btn-txt', boton).innerHTML = ICO.camara + (lista.length ? ' Agregar otra foto' : ' Agregar foto');
+    boton.hidden = lista.length >= MAX_FOTOS;
+  }
   input.addEventListener('change', () => {
-    const f = input.files && input.files[0];
-    if (!f) { previa.innerHTML = ''; return; }
-    const url = URL.createObjectURL(f);
-    previa.innerHTML = '<img src="' + url + '" alt="Vista previa"><button type="button" class="btn-quitar">Quitar foto</button>';
-    previa.querySelector('button').addEventListener('click', () => { input.value = ''; previa.innerHTML = ''; });
+    const nuevos = Array.from(input.files || []);
+    const libres = MAX_FOTOS - lista.length;
+    nuevos.slice(0, libres).forEach((archivo) => lista.push({ archivo, url: URL.createObjectURL(archivo) }));
+    if (nuevos.length > libres) toast('Solo se pueden adjuntar ' + MAX_FOTOS + ' fotos. Se agregaron las primeras.');
+    input.value = '';
+    pintarFotos();
   });
+  pintarFotos();
 }
-async function fotoDe(form, nombre) {
-  const input = form.querySelector('input[name=' + nombre + ']');
-  const f = input && input.files && input.files[0];
-  return f ? comprimirImagen(f) : '';
+/** Devuelve las fotos elegidas, ya reducidas, listas para enviar. */
+async function fotosDe(form, nombre) {
+  const lista = (form._fotos && form._fotos[nombre]) || [];
+  const salida = [];
+  for (const f of lista) salida.push(await comprimirImagen(f.archivo));
+  return salida;
 }
 /** Reduce la foto a máximo 1280 px y calidad 70% para que suba rápido. */
 function comprimirImagen(archivo) {

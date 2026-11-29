@@ -733,3 +733,21 @@ body.en-pagina { background: #f1f5fa; }
 .graf-eje { flex: none; width: 34px; }
 .graf-caja .graf-desliza { flex: 1; min-width: 0; }
 .graf-aviso { margin: 6px 0 0; font-size: 12.5px; font-weight: 600; color: #12263d; text-align: right; }
+
+/* Varias fotos (hasta 3) */
+.campo-fotos .foto-btn { flex-direction: column; gap: 2px; border: 1.5px dashed #0a3a74; color: #0a3a74; background: #f5f9ff; }
+.campo-fotos .foto-btn-txt { display: inline-flex; align-items: center; gap: 8px; }
+.campo-fotos .foto-btn-txt svg { width: 20px; height: 20px; }
+.foto-cuenta { font-size: 12px; font-weight: 600; color: #33475b; }
+.fotos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.fotos-grid:empty { display: none; }
+.foto-mini { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; border: 1.5px solid #111; background: #eef2f6; }
+.foto-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foto-quitar { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.galeria { display: grid; gap: 8px; margin: 8px 0; }
+.galeria .foto { margin: 0; }
+.galeria-2, .galeria-3 { grid-template-columns: repeat(2, 1fr); }
+.galeria-3 a:first-child { grid-column: span 2; }
+.galeria-2 .foto, .galeria-3 .foto { height: 180px; max-height: none; }
+.galeria-3 a:first-child .foto { height: 240px; }
+@media (min-width: 700px) { .galeria-3 { grid-template-columns: repeat(3, 1fr); } .galeria-3 a:first-child { grid-column: auto; } .galeria-3 a:first-child .foto { height: 200px; } .galeria-2 .foto, .galeria-3 .foto { height: 200px; } }
