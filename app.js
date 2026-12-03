@@ -598,8 +598,8 @@ async function vistaReportar() {
     '<div class="campo"><span class="etiqueta">¿A quién va dirigido?</span><div class="modulos">' +
     cfg.modulos.map((m, i) => '<label class="modulo-op"><input type="radio" name="modulo" value="' + esc(m) + '"' + (i === 0 ? '' : '') + ' required><span>' + esc(m) + '</span></label>').join('') +
     '</div></div>' +
-    '<label>Tipo de solicitud<select name="tipo" required disabled><option value="">Primero elija a quién va dirigido</option></select></label>' +
-    '<label id="campo-detalle" hidden>¿Qué falla tiene?<select name="detalle"></select></label>' +
+    '<label>Falla en<select name="tipo" required disabled><option value="">Primero elija a quién va dirigido</option></select></label>' +
+    '<label id="campo-detalle" hidden><span id="etiqueta-detalle"></span><select name="detalle"></select></label>' +
     '<label id="campo-otro" class="campo-otro" hidden><span class="otro-titulo">Equipo, infraestructura o mobiliario afectado</span>' +
     '<span class="otro-ayuda">Describa el elemento afectado brevemente con sus palabras. De no tener nada que añadir, puede saltarse esta pregunta.</span>' +
     '<input name="elemento" maxlength="200" placeholder="Tu respuesta"></label>' +
@@ -631,7 +631,7 @@ async function vistaReportar() {
     const tipos = (cfg.tipos[r.value] || []).slice();
     if (tipos.indexOf('Otro') < 0) tipos.push('Otro');
     f.tipo.disabled = false;
-    f.tipo.innerHTML = '<option value="">Falla en</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
+    f.tipo.innerHTML = '<option value="">Elija una opción</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
     $('#campo-detalle').hidden = true; f.detalle.innerHTML = '';
     mostrarOtro();
   }));
@@ -639,6 +639,7 @@ async function vistaReportar() {
     const modulo = (f.modulo.value || '');
     const ops = ((detalles[modulo] || {})[f.tipo.value]) || [];
     $('#campo-detalle').hidden = !ops.length;
+    $('#etiqueta-detalle').textContent = f.tipo.value; // la lista se titula con la falla elegida
     f.detalle.innerHTML = ops.length ? '<option value="">Elija una opción</option>' + ops.concat(['Otro']).map((t) => '<option>' + esc(t) + '</option>').join('') : '';
     mostrarOtro();
   });
@@ -665,7 +666,7 @@ async function vistaReportar() {
     const faltan = [];
     if (!datos.modulo) faltan.push('a quién va dirigido');
     if (!datos.tipo) faltan.push('en qué es la falla');
-    else if (!$('#campo-detalle').hidden && !datos.detalle) faltan.push('qué falla tiene');
+    else if (!$('#campo-detalle').hidden && !datos.detalle) faltan.push('la opción de ' + datos.tipo);
     if (!datos.torre) faltan.push('la ubicación del servicio');
     else if (!datos.servicio) faltan.push('el servicio');
     if (!datos.piso) faltan.push('el piso');
@@ -834,7 +835,7 @@ async function vistaDetalle(id) {
     '<div class="detalle-cabeza"><span class="tarjeta-id">' + esc(s.id) + '</span>' + chipPrioridad(s.prioridad) + chipEstado(s.estado) + '</div>' +
     '<h2>' + esc(tituloFalla(s)) + '</h2><p class="suave">' + esc(s.modulo) + '</p>' +
     '<dl class="datos">' +
-    dato('Falla en', s.tipo) + (s.detalle ? dato('Qué falla tiene', s.detalle) : '') + (s.elemento ? dato('Elemento afectado', s.elemento) : '') +
+    dato('Falla en', s.tipo) + (s.detalle ? dato(s.tipo, s.detalle) : '') + (s.elemento ? dato('Elemento afectado', s.elemento) : '') +
     dato('Área', s.area) + dato('Reportado por', s.reportadoPor) +
     (s.torre ? dato('Torre', s.torre) : '') + (s.servicio ? dato('Servicio', s.servicio) : '') +
     dato('Ubicación', 'Piso ' + s.piso + ' · ' + s.ubicacion) +
