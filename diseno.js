@@ -30,8 +30,30 @@ export const ICO = {
   mia: s(18, '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
   izquierda: s(18, '<path d="M15 6l-6 6 6 6"/>'),
   derecha: s(18, '<path d="M9 6l6 6-6 6"/>'),
-  enviar: s(20, '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>')
+  enviar: s(20, '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>'),
+  turno: s(22, '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2.5v3M16 2.5v3M4 9h16"/><path d="M8.5 14.5l2.2 2.2 4.8-4.8"/>'),
+  sol: s(30, '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>'),
+  atardecer: s(30, '<path d="M4 17a8 8 0 0 1 16 0"/><path d="M2 20.5h20M12 4.5v3M5 9l1.8 1.8M19 9l-1.8 1.8"/>'),
+  luna: s(30, '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/><path d="M17 4.5v3M15.5 6h3"/>'),
+  camaraFoto: s(20, '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
+  bandera: s(20, '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>')
 };
+
+/** Íconos de los equipos de la ronda de mantenimiento (por palabra clave del nombre). */
+const e = (cuerpo) => '<svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + cuerpo + '</svg>';
+const ICONOS_EQUIPO = [
+  [/ox[ií]geno|tanque|gas/, e('<path d="M15 9h10M17 9V6h6v3"/><rect x="12" y="9" width="16" height="25" rx="7"/><path d="M12 17h16"/>')],
+  [/chiller|enfriador|aire|fr[ií]o/, e('<path d="M20 5v30M7 12.5l26 15M7 27.5l26-15"/><path d="M16 7l4 3 4-3M16 33l4-3 4 3M8 17l5-1-1-5M32 23l-5 1 1 5M8 23l5 1-1 5M32 17l-5-1 1-5"/>')],
+  [/motobomba|bomba|agua/, e('<circle cx="16" cy="22" r="8"/><path d="M24 22h9v-6h-5M16 14V8h-4M4 34h32M10 30v4M22 30v4"/><circle cx="16" cy="22" r="2.5"/>')],
+  [/compresor/, e('<rect x="6" y="16" width="28" height="13" rx="4"/><path d="M12 16v-5h16v5M6 33h28M10 29v4M30 29v4"/><circle cx="20" cy="22.5" r="3"/>')],
+  [/planta|generador|el[eé]ctric/, e('<rect x="5" y="11" width="30" height="20" rx="3"/><path d="M21 14l-5 8h6l-3 7"/><path d="M9 31v3M31 31v3"/>')],
+  [/vac[ií]o/, e('<circle cx="20" cy="20" r="13"/><path d="M20 20l6-6M14 26h12"/><circle cx="20" cy="20" r="2"/>')]
+];
+export function iconoEquipo(nombre) {
+  const t = String(nombre || '').toLowerCase();
+  for (const [re, ico] of ICONOS_EQUIPO) if (re.test(t)) return ico;
+  return e('<circle cx="20" cy="20" r="6"/><path d="M20 5v5M20 30v5M5 20h5M30 20h5M9.4 9.4l3.5 3.5M27.1 27.1l3.5 3.5M9.4 30.6l3.5-3.5M27.1 12.9l3.5-3.5"/>');
+}
 
 /** Ícono grande según el tipo de solicitud. */
 const T = (cuerpo) => s(40, cuerpo, ' stroke-width="1.6"');
@@ -75,6 +97,11 @@ const engranaje = (cx, cy, r) => '<circle cx="' + cx + '" cy="' + cy + '" r="' +
   '<circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 0.85) + '" fill="#1d5bd1"/><circle cx="' + cx + '" cy="' + cy + '" r="' + (r * 0.38) + '" fill="#fff"/>';
 const llave = (tx, ty, esc, color) => '<g transform="translate(' + tx + ' ' + ty + ') scale(' + esc + ')"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" fill="' + color + '"/></g>';
 export const ILU = {
+  turno: '<svg viewBox="0 0 120 120" aria-hidden="true">' + fondo +
+    '<rect x="24" y="26" width="58" height="64" rx="8" fill="#fff" stroke="#1d5bd1" stroke-width="5"/>' +
+    '<path d="M24 42h58" stroke="#1d5bd1" stroke-width="5"/><path d="M38 20v12M68 20v12" stroke="#0b3a75" stroke-width="5" stroke-linecap="round"/>' +
+    '<path d="M36 58l6 6 11-12" stroke="#1d5bd1" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 60h14M36 76h36" stroke="#0b3a75" stroke-width="4" stroke-linecap="round"/>' +
+    '<circle cx="88" cy="84" r="18" fill="#0b3a75"/><path d="M88 74v10l7 4" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/></svg>',
   campana: '<svg viewBox="0 0 120 120" aria-hidden="true">' + fondo +
     '<defs><linearGradient id="g-campana" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b97f2"/><stop offset="1" stop-color="#1d5bd1"/></linearGradient></defs>' +
     '<path d="M60 26c-15 0-25 11-25 27v16l-8 11h66l-8-11V53c0-16-10-27-25-27z" fill="url(#g-campana)"/>' +

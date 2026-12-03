@@ -4,7 +4,7 @@
  * y recibe notificaciones push con Firebase Cloud Messaging.
  * No es necesario editar este archivo: la configuración va en config.js.
  */
-import { ICO, ILU, iconoTipo } from './diseno.js';
+import { ICO, ILU, iconoTipo, iconoEquipo } from './diseno.js';
 
 const CFG = self.APP_CONFIG || {};
 const FIREBASE_VERSION = '10.12.2';
@@ -56,6 +56,13 @@ function hace(iso) {
 const esAdmin = () => E.usuario && (E.usuario.rol === 'Admin' || E.usuario.rol === 'Coordinador');
 const esLider = () => E.usuario && E.usuario.rol === 'Líder';
 const esPersonal = () => E.usuario && E.usuario.rol !== 'Área';
+const MODULO_TURNOS = 'Mantenimiento e infraestructura';
+/** Técnicos de mantenimiento: llenan el reporte de turno. */
+const esTecnicoTurnos = () => E.usuario && E.usuario.rol === 'Técnico' && E.usuario.modulo === MODULO_TURNOS;
+/** Líder de mantenimiento y Admin: ven el historial de turnos. */
+const veTurnos = () => E.usuario && (esAdmin() || (esLider() && E.usuario.modulo === MODULO_TURNOS));
+/** Enlace de una notificación o aviso: los reportes de turno empiezan por T-. */
+const rutaDe = (id) => !id ? '#/' : (/^T-/.test(id) ? '#/turno/' : '#/solicitud/') + encodeURIComponent(id);
 const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const esInstalada = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -82,8 +89,9 @@ async function api(accion, datos) {
 }
 
 // ---------------- rapidez: mostrar lo último guardado y actualizar por detrás ----------------
-const LECTURAS = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard', 'detalle', 'tecnicos', 'terminadas'];
-const GUARDAR_EN_CELULAR = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard'];
+const LECTURAS = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard', 'detalle', 'tecnicos', 'terminadas',
+  'turnosHoy', 'turno', 'historialTurnos'];
+const GUARDAR_EN_CELULAR = ['inicio', 'misReportes', 'panelModulo', 'misActividades', 'notificaciones', 'dashboard', 'turnosHoy', 'historialTurnos'];
 let CACHE_API = (() => { try { return JSON.parse(localStorage.getItem('csj_cacheApi')) || {}; } catch (e) { return {}; } })();
 const EN_VUELO = {};
 function claveApi(accion, datos) { return accion + '|' + JSON.stringify(datos || {}); }
@@ -199,7 +207,7 @@ function tarjeta(s, opciones) {
     '<a class="act-icono" href="#/solicitud/' + encodeURIComponent(s.id) + '" aria-label="Ver ' + esc(s.id) + '">' + iconoTipo(s.tipo) + '</a>' +
     '<a class="act-info" href="#/solicitud/' + encodeURIComponent(s.id) + '">' +
     '<span class="act-id">' + esc(s.id) + '</span>' +
-    '<h3>' + esc(s.tipo) + '</h3>' +
+    '<h3>' + esc(tituloFalla(s)) + '</h3>' +
     '<span class="act-linea">' + ICO.edificio + esc(o.mostrarArea === false ? s.modulo : s.area + ' · ' + s.modulo) + '</span>' +
     '<span class="act-linea">' + ICO.pin + (s.servicio ? esc(s.servicio) + ' · ' : '') + 'Piso ' + esc(s.piso) + ' · ' + esc(s.ubicacion) + '</span>' +
     '<span class="act-linea">' + ICO.calendario + esc(hace(s.fecha)) + (s.tecnicoNombre ? ' · ' + esc(s.tecnicoNombre) : '') + '</span>' +
@@ -209,6 +217,14 @@ function tarjeta(s, opciones) {
     '<div class="act-botones"><a class="btn btn-borde" href="#/solicitud/' + encodeURIComponent(s.id) + '">' + ICO.ojo + 'Ver detalles</a>' +
     (o.asignar ? '<button type="button" class="btn btn-pri btn-asignar" data-id="' + esc(s.id) + '">' + ICO.asignar + 'Asignar</button>' : '') +
     '</div></article>';
+}
+
+/** "Aire acondicionado · No enfría", o lo escrito en "Otro". */
+function tituloFalla(s) {
+  const partes = [s.tipo === 'Otro' && s.elemento ? s.elemento : s.tipo];
+  if (s.detalle && s.detalle !== 'Otro') partes.push(s.detalle);
+  else if (s.detalle === 'Otro' && s.elemento) partes.push(s.elemento);
+  return partes.join(' · ');
 }
 
 function vacio(texto) { return '<div class="vacio">' + esc(texto) + '</div>'; }
@@ -289,8 +305,14 @@ function menuPorRol() {
   const u = E.usuario;
   const items = [['#/', 'Inicio', ICO.inicio]];
   if (u.rol === 'Área') items.push(['#/reportar', 'Reportar', ICO.reportar], ['#/mis-reportes', 'Mis reportes', ICO.lista]);
-  else if (esAdmin()) items.push(['#/dashboard', 'Historial', ICO.historial], ['#/reportar', 'Reportar', ICO.reportar]);
-  else items.push(['#/administrar', esLider() ? 'Actividades' : 'Mis actividades', ICO.actividades], ['#/reportar', 'Reportar', ICO.reportar]);
+  else if (esAdmin()) items.push(['#/dashboard', 'Historial', ICO.historial], ['#/turnos-historial', 'Turnos mantenimiento', ICO.turno], ['#/reportar', 'Reportar', ICO.reportar]);
+  else {
+    items.push(['#/administrar', esLider() ? 'Actividades' : 'Mis actividades', ICO.actividades]);
+    if (esLider()) items.push(['#/dashboard', 'Dashboard', ICO.historial]);
+    if (veTurnos()) items.push(['#/turnos-historial', 'Turnos mantenimiento', ICO.turno]);
+    if (esTecnicoTurnos()) items.push(['#/turnos', 'Reporte de turno', ICO.turno]);
+    items.push(['#/reportar', 'Reportar', ICO.reportar]);
+  }
   items.push(['#/notificaciones', 'Notificaciones', ICO.campana]);
   return items;
 }
@@ -342,7 +364,11 @@ const RUTAS = [
   [/^#\/administrar(?:\/([a-z-]+))?$/, vistaAdministrar],
   [/^#\/solicitud\/(.+)$/, vistaDetalle],
   [/^#\/notificaciones$/, vistaNotificaciones],
-  [/^#\/dashboard(?:\/([a-z]+))?$/, vistaDashboard]
+  [/^#\/dashboard(?:\/([a-z]+))?$/, vistaDashboard],
+  [/^#\/turnos$/, vistaTurnos],
+  [/^#\/turno\/([^/]+)\/(\d+)$/, vistaInspeccion],
+  [/^#\/turno\/([^/]+)$/, vistaTurno],
+  [/^#\/turnos-historial(?:\/([a-z]+))?$/, vistaHistorialTurnos]
 ];
 
 const PILA = []; // pantallas visitadas, para el botón Atrás
@@ -355,7 +381,7 @@ async function enrutar() {
     if (PILA[PILA.length - 2] === h) PILA.pop(); else PILA.push(h);
   }
   if (!E.token && h !== '#/login') {
-    if (h.indexOf('#/solicitud/') === 0) guardar('despuesLogin', h);
+    if (/^#\/(solicitud|turno)\//.test(h)) guardar('despuesLogin', h);
     location.replace('#/login');
     return;
   }
@@ -364,7 +390,7 @@ async function enrutar() {
   for (const [patron, vista] of RUTAS) {
     const m = h.match(patron);
     if (m) {
-      try { await vista(m[1] ? decodeURIComponent(m[1]) : undefined); } catch (e) {
+      try { await vista(...m.slice(1).map((x) => (x ? decodeURIComponent(x) : undefined))); } catch (e) {
         pintar('<div class="error-caja"><p>' + esc(e.message) + '</p><button class="btn btn-pri" id="reintentar">Reintentar</button></div>');
         $('#reintentar').addEventListener('click', enrutar);
       }
@@ -526,6 +552,7 @@ async function vistaInicio() {
     html += '<div class="filas-op">' +
       filaOpcion(ILU.campana, n.titulo, n.texto, 'btn-notif', 'fila-notif') +
       filaOpcion(ILU.historial, 'Historial', 'Consulta el historial de solicitudes, la efectividad de cada módulo y descarga los PDF.', '#/dashboard') +
+      filaOpcion(ILU.turno, 'Turnos de mantenimiento', 'Revisa las rondas de equipos de cada turno y descárgalas en PDF.', '#/turnos-historial') +
       filaOpcion(ILU.reportar, 'Reportar actividades', 'Informa un daño o una necesidad a Mantenimiento e infraestructura, Sistemas o Equipos Biomédicos.', '#/reportar') +
       '</div>';
   } else if (u.rol === 'Área') {
@@ -538,6 +565,9 @@ async function vistaInicio() {
       tarjetaGrande(ILU.administrar, 'Administrar actividades', esLider() ? 'Asigna, sigue y confirma las actividades de ' + u.modulo + '.' : 'Consulta tus actividades asignadas y da seguimiento a su estado.',
         esLider() ? 'Ver actividades' : 'Ver mis actividades', '#/administrar') +
       tarjetaGrande(ILU.herramienta, 'Reportar actividades', 'Informa un daño o una necesidad a cualquier módulo de la clínica.', 'Reportar aquí', '#/reportar', 'tg-acento') +
+      (esTecnicoTurnos() ? tarjetaGrande(ILU.turno, 'Reporte turno mantenimiento', 'Haz la ronda de equipos de tu turno: mañana, tarde o noche, con foto de cada equipo.', 'Ir al reporte', '#/turnos', 'tg-turno') : '') +
+      (esLider() ? tarjetaGrande(ILU.historial, 'Dashboard de ' + u.modulo, 'Efectividad, tiempos, técnicos, áreas y fallas más reportadas de tu módulo.', 'Ver dashboard', '#/dashboard') : '') +
+      (veTurnos() ? tarjetaGrande(ILU.turno, 'Turnos de mantenimiento', 'Historial de las rondas de cada turno, con fotos y novedades. Descárgalo en PDF.', 'Ver turnos', '#/turnos-historial', 'tg-acento') : '') +
       '</div>' + tarjetaGrande(ILU.campana, n.titulo, n.texto, n.boton, 'btn-notif', 'tg-notif tg-ancha');
   }
   html += '<p class="credito credito-pagina">Creado por: David Vega y Jaider Landinez</p>';
@@ -569,6 +599,10 @@ async function vistaReportar() {
     cfg.modulos.map((m, i) => '<label class="modulo-op"><input type="radio" name="modulo" value="' + esc(m) + '"' + (i === 0 ? '' : '') + ' required><span>' + esc(m) + '</span></label>').join('') +
     '</div></div>' +
     '<label>Tipo de solicitud<select name="tipo" required disabled><option value="">Primero elija a quién va dirigido</option></select></label>' +
+    '<label id="campo-detalle" hidden>¿Qué falla tiene?<select name="detalle"></select></label>' +
+    '<label id="campo-otro" class="campo-otro" hidden><span class="otro-titulo">Equipo, infraestructura o mobiliario afectado</span>' +
+    '<span class="otro-ayuda">Describa el elemento afectado brevemente con sus palabras. De no tener nada que añadir, puede saltarse esta pregunta.</span>' +
+    '<input name="elemento" maxlength="200" placeholder="Tu respuesta"></label>' +
     '<div class="campo"><span class="etiqueta">Ubicación del servicio</span><div class="modulos torres">' +
     cfg.torres.map((t) => '<label class="modulo-op"><input type="radio" name="torre" value="' + esc(t) + '" required><span>' + esc(t) + '</span></label>').join('') +
     '</div></div>' +
@@ -586,11 +620,29 @@ async function vistaReportar() {
     '</form>');
 
   const f = $('#form-reporte');
+  // "Falla en" → "¿Qué falla tiene?" → si es "Otro", el campo para describir el elemento afectado
+  const detalles = cfg.detalles || {};
+  const mostrarOtro = () => {
+    const otro = f.tipo.value === 'Otro' || f.detalle.value === 'Otro';
+    $('#campo-otro').hidden = !otro;
+    if (!otro) f.elemento.value = '';
+  };
   $$('input[name=modulo]', f).forEach((r) => r.addEventListener('change', () => {
-    const tipos = cfg.tipos[r.value] || [];
+    const tipos = (cfg.tipos[r.value] || []).slice();
+    if (tipos.indexOf('Otro') < 0) tipos.push('Otro');
     f.tipo.disabled = false;
-    f.tipo.innerHTML = '<option value="">Elija el tipo</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
+    f.tipo.innerHTML = '<option value="">Falla en</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
+    $('#campo-detalle').hidden = true; f.detalle.innerHTML = '';
+    mostrarOtro();
   }));
+  f.tipo.addEventListener('change', () => {
+    const modulo = (f.modulo.value || '');
+    const ops = ((detalles[modulo] || {})[f.tipo.value]) || [];
+    $('#campo-detalle').hidden = !ops.length;
+    f.detalle.innerHTML = ops.length ? '<option value="">Elija una opción</option>' + ops.concat(['Otro']).map((t) => '<option>' + esc(t) + '</option>').join('') : '';
+    mostrarOtro();
+  });
+  f.detalle.addEventListener('change', mostrarOtro);
   $$('input[name=torre]', f).forEach((r) => r.addEventListener('change', () => {
     const servicios = (cfg.servicios || {})[r.value] || [];
     $('#campo-servicio').hidden = false;
@@ -606,13 +658,14 @@ async function vistaReportar() {
     ev.preventDefault();
     const torreSel = $('input[name=torre]:checked', f);
     const datos = {
-      modulo: (f.modulo.value || ''), tipo: f.tipo.value, torre: torreSel ? torreSel.value : '', servicio: f.servicio.value,
+      modulo: (f.modulo.value || ''), tipo: f.tipo.value, detalle: f.detalle.value, elemento: f.elemento.value.trim(), torre: torreSel ? torreSel.value : '', servicio: f.servicio.value,
       piso: f.piso.value, ubicacion: f.ubicacion.value,
       descripcion: f.descripcion.value, prioridad: f.prioridad.value, reportadoPor: f.reportadoPor.value
     };
     const faltan = [];
     if (!datos.modulo) faltan.push('a quién va dirigido');
-    if (!datos.tipo) faltan.push('el tipo');
+    if (!datos.tipo) faltan.push('en qué es la falla');
+    else if (!$('#campo-detalle').hidden && !datos.detalle) faltan.push('qué falla tiene');
     if (!datos.torre) faltan.push('la ubicación del servicio');
     else if (!datos.servicio) faltan.push('el servicio');
     if (!datos.piso) faltan.push('el piso');
@@ -779,8 +832,9 @@ async function vistaDetalle(id) {
   const a = s.acciones || [];
   let html = '<article class="detalle">' +
     '<div class="detalle-cabeza"><span class="tarjeta-id">' + esc(s.id) + '</span>' + chipPrioridad(s.prioridad) + chipEstado(s.estado) + '</div>' +
-    '<h2>' + esc(s.tipo) + '</h2><p class="suave">' + esc(s.modulo) + '</p>' +
+    '<h2>' + esc(tituloFalla(s)) + '</h2><p class="suave">' + esc(s.modulo) + '</p>' +
     '<dl class="datos">' +
+    dato('Falla en', s.tipo) + (s.detalle ? dato('Qué falla tiene', s.detalle) : '') + (s.elemento ? dato('Elemento afectado', s.elemento) : '') +
     dato('Área', s.area) + dato('Reportado por', s.reportadoPor) +
     (s.torre ? dato('Torre', s.torre) : '') + (s.servicio ? dato('Servicio', s.servicio) : '') +
     dato('Ubicación', 'Piso ' + s.piso + ' · ' + s.ubicacion) +
@@ -815,7 +869,7 @@ function panelAcciones(s, a) {
   if (a.indexOf('terminar') >= 0) {
     h += '<form class="accion-bloque" id="form-terminar" novalidate><h3>Terminar actividad</h3>' +
       '<label>Trabajo realizado<textarea name="trabajo" rows="3" required maxlength="1500" placeholder="Describa lo que hizo"></textarea></label>' +
-      campoFoto('evidencia', 'Fotos de evidencia (recomendadas, hasta 3)') +
+      campoFoto('evidencia', 'Fotos del trabajo terminado (obligatoria al menos una, hasta 3)') +
       '<button class="btn btn-ok btn-ancho" type="submit">Marcar como terminada</button></form>';
   }
   if (a.indexOf('asignar') >= 0) {
@@ -879,6 +933,7 @@ function conectarAcciones(s, a) {
     ft.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (!ft.trabajo.value.trim()) { mostrarError('Describa el trabajo realizado'); return; }
+      if (!((ft._fotos || {}).evidencia || []).length) { mostrarError('Suba al menos una foto del trabajo terminado'); return; }
       await conBoton($('button[type=submit]', ft), 'Enviando…', async () => {
         try {
           const fotos = await fotosDe(ft, 'evidencia');
@@ -1072,10 +1127,11 @@ function svgLinea(serie, periodo, anchoDisponible) {
 }
 
 async function vistaDashboard(periodo) {
-  if (!esAdmin()) { location.replace('#/'); return; }
+  if (!esAdmin() && !esLider()) { location.replace('#/'); return; }
   document.body.classList.add('en-historial');
   const p = PERIODOS.some((x) => x[0] === periodo) ? periodo : 'mes';
-  ponerBarra('Historial', true);
+  const lider = !esAdmin();
+  ponerBarra(lider ? 'Dashboard · ' + E.usuario.modulo : 'Historial', true);
   cargando();
   const d = await apiRapido('dashboard', { periodo: p });
   const g = d.general;
@@ -1094,7 +1150,8 @@ async function vistaDashboard(periodo) {
     kpi('En trámite', g.enTramite, g.porConfirmar ? g.porConfirmar + ' por confirmar' : '') +
     kpi('Tiempo de cierre', duracion(g.horasPromedio), 'promedio') + '</section>';
 
-  html += '<h3 class="subtitulo">Efectividad por módulo</h3><div class="modulos-dash">' + d.modulos.map((m) =>
+  if (lider) html = cabeceraPagina(ICO.historial, 'Dashboard de ' + E.usuario.modulo, 'Indicadores de las solicitudes de tu módulo: efectividad, tiempos, técnicos, áreas y fallas.') + html;
+  html += '<h3 class="subtitulo">' + (lider ? 'Efectividad de ' + esc(E.usuario.modulo) : 'Efectividad por módulo') + '</h3><div class="modulos-dash' + (lider ? ' un-modulo' : '') + '">' + d.modulos.map((m) =>
     '<div class="tarjeta-dash"><div class="dash-modulo">' + esc(m.modulo) + '</div>' +
     '<div class="dash-grande">' + porc(m.efectividad) + '</div>' +
     '<div class="progreso" title="' + esc(m.cerradas + ' cerradas de ' + (m.total - m.canceladas)) + '"><div style="width:' + (m.efectividad || 0) + '%"></div></div>' +
@@ -1103,6 +1160,10 @@ async function vistaDashboard(periodo) {
     (m.canceladas ? ' · ' + m.canceladas + ' canceladas' : '') + '</div></div>').join('') + '</div>';
 
   html += '<h3 class="subtitulo">Reportes ' + unidad + '</h3><div class="tarjeta-dash">' + columnas(d.serie, p) + '</div>';
+
+  html += '<h3 class="subtitulo">Desempeño de los técnicos</h3><div class="tarjeta-dash">' + tablaTecnicos(d.tecnicos || [], !lider) + '</div>';
+  html += '<h3 class="subtitulo">Fallas más reportadas</h3><div class="tarjeta-dash">' +
+    barras((d.fallas || []).slice(0, 10), { vacio: 'Sin fallas registradas en este periodo.' }) + '</div>';
 
   html += '<h3 class="subtitulo">Porcentaje de reportes por área</h3><div class="tarjeta-dash">' +
     barras(conReportes.slice(0, 10), { vacio: 'Ningún área ha reportado en este periodo.' }) +
@@ -1128,6 +1189,21 @@ async function vistaDashboard(periodo) {
   pintar(html);
   dibujarGraficas();
   conectarBotonPdf();
+}
+
+/** Lista de técnicos: asignadas, terminadas, en curso, efectividad y tiempo promedio de trabajo. */
+function tablaTecnicos(lista, conModulo) {
+  if (!lista.length) return vacio('No hay técnicos activos en este módulo.');
+  return '<div class="tec-lista">' + lista.map((t) =>
+    '<div class="tec-fila"><div class="tec-nombre">' + esc(t.nombre) + (conModulo ? '<small>' + esc(t.modulo) + '</small>' : '') + '</div>' +
+    '<div class="tec-cifras">' +
+      '<span><b>' + t.asignadas + '</b>asignadas</span>' +
+      '<span><b>' + t.cerradas + '</b>cerradas</span>' +
+      '<span><b>' + t.enCurso + '</b>en curso</span>' +
+      '<span><b>' + porc(t.efectividad) + '</b>efectividad</span>' +
+      '<span><b>' + duracion(t.horasPromedio) + '</b>tiempo promedio</span>' +
+    '</div><div class="progreso"><div style="width:' + (t.efectividad || 0) + '%"></div></div></div>').join('') + '</div>' +
+    '<p class="suave pequeno">Tiempo promedio = desde que se le asigna la actividad hasta que la marca como terminada.</p>';
 }
 
 function kpi(titulo, valor, nota) {
@@ -1346,6 +1422,335 @@ async function construirPdfTerminadas(datos) {
   return pdf.generar(titulo + ' - ' + moduloTxt + ' - ' + rango);
 }
 
+// ----------------------- reporte de turno de mantenimiento -----------------------
+const ICONO_TURNO = { 'Mañana': () => ICO.sol, 'Tarde': () => ICO.atardecer, 'Noche': () => ICO.luna };
+const CLASE_EQUIPO = { 'Normal': 'eq-normal', 'Con observaciones': 'eq-obs', 'Fuera de servicio': 'eq-fuera' };
+function fechaLarga(k) {
+  const d = new Date(k + 'T12:00:00');
+  const t = d.toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function chipEquipo(estado) {
+  return '<span class="chip-eq ' + (CLASE_EQUIPO[estado] || 'eq-pend') + '">' + esc(estado || 'Pendiente') + '</span>';
+}
+function barraAvance(hechos, total) {
+  const pct = total ? Math.round(hechos * 100 / total) : 0;
+  return '<div class="avance"><div class="avance-barra"><div style="width:' + pct + '%"></div></div><span>' + hechos + ' de ' + total + ' equipos</span></div>';
+}
+
+async function vistaTurnos() {
+  if (!esTecnicoTurnos()) { location.replace('#/'); return; }
+  ponerBarra('Reporte turno mantenimiento', true);
+  cargando();
+  const d = await apiRapido('turnosHoy');
+  let html = cabeceraPagina(ICO.turno, 'Reporte turno mantenimiento', fechaLarga(d.fecha) + '. Elija su turno y revise cada equipo de la ronda.');
+  (d.abiertos || []).forEach((t) => {
+    html += '<a class="aviso aviso-accion turno-abierto" href="#/turno/' + encodeURIComponent(t.id) + '"><div><strong>Tiene un turno sin finalizar</strong><br>' +
+      '<span class="suave">Turno ' + esc(t.turno.toLowerCase()) + ' del ' + esc(fechaDia(t.fecha)) + ' · ' + t.revisados + ' de ' + d.totalEquipos + ' equipos</span></div>' +
+      '<span class="btn btn-pri">Continuar</span></a>';
+  });
+  html += '<div class="turnos-grid">' + d.turnos.map((t) => {
+    const fin = t.estado === 'Finalizado', curso = t.estado === 'En curso';
+    return '<button type="button" class="turno-card turno-' + sinTildes(t.turno) + (fin ? ' hecho' : '') + '" data-turno="' + esc(t.turno) + '" data-id="' + esc(t.id || '') + '">' +
+      '<span class="turno-ico">' + ICONO_TURNO[t.turno]() + '</span>' +
+      '<span class="turno-nombre">Turno ' + esc(t.turno.toLowerCase()) + '</span>' +
+      '<span class="turno-estado">' + (fin ? ICO.check + 'Registrado' : curso ? 'En curso' : 'Sin iniciar') + '</span>' +
+      (t.id ? barraAvance(t.revisados, d.totalEquipos) : '<span class="turno-pie">' + d.totalEquipos + ' equipos por revisar</span>') +
+      (t.fueraServicio || t.conObservaciones ? '<span class="turno-novedad">' + ICO.alerta + (t.fueraServicio + t.conObservaciones) + ' con novedad</span>' : '') +
+      '<span class="btn ' + (fin ? 'btn-borde' : 'btn-pri') + ' turno-btn">' + (fin ? 'Ver reporte' : curso ? 'Continuar ronda' : 'Iniciar ronda') + ICO.flecha + '</span></button>';
+  }).join('') + '</div>';
+  html += '<p class="suave pequeno">Cada equipo lleva su lista de verificación, el estado, observaciones y foto obligatoria. ' +
+    'Si un equipo queda con observaciones o fuera de servicio, el líder de mantenimiento recibe un aviso de inmediato.</p>';
+  pintar(html);
+  $$('.turno-card').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.id) { location.hash = '#/turno/' + encodeURIComponent(b.dataset.id); return; }
+    conBoton(b, 'Iniciando…', async () => {
+      try { const r = await api('iniciarTurno', { turno: b.dataset.turno }); location.hash = '#/turno/' + encodeURIComponent(r.id); }
+      catch (e) { mostrarError(e.message); }
+    });
+  }));
+}
+
+/** Detalle de una inspección ya guardada (para consultar). */
+function inspeccionDetalle(x) {
+  return '<div class="insp-detalle">' +
+    '<ul class="verif-lista">' + x.verificacion.map((v) => '<li class="' + (v.ok ? 'ok' : 'no') + '">' + (v.ok ? ICO.check : '<b>✕</b>') + esc(v.item) + '</li>').join('') + '</ul>' +
+    (x.observaciones ? '<p class="insp-obs"><strong>Observaciones:</strong> ' + esc(x.observaciones) + '</p>' : '') +
+    galeria(x.fotos || [], 'Foto de ' + x.equipo) +
+    '<p class="suave pequeno">Revisado ' + esc(fechaCorta(x.fecha)) + '</p></div>';
+}
+
+async function vistaTurno(id) {
+  cargando();
+  const t = await apiRapido('turno', { id });
+  ponerBarra('Turno ' + t.turno.toLowerCase(), true);
+  const porEquipo = {};
+  t.inspecciones.forEach((x) => { porEquipo[x.equipo] = x; });
+  const total = t.estado === 'Finalizado' ? t.inspecciones.length : t.equipos.length;
+  const hechos = t.equipos.filter((e) => porEquipo[e.equipo]).length;
+  const propio = E.usuario && t.tecnico === E.usuario.usuario;
+  let html = '<section class="ronda-cab"><div class="ronda-ico">' + ICONO_TURNO[t.turno]() + '</div><div class="ronda-txt">' +
+    '<h1>Ronda de turno ' + esc(t.turno.toLowerCase()) + '</h1>' +
+    '<p>' + ICO.calendario + esc(fechaLarga(t.fecha)) + (propio ? '' : ' · ' + ICO.persona + esc(t.tecnicoNombre)) + '</p>' +
+    barraAvance(hechos, total) + '</div>' +
+    '<span class="ronda-estado ' + (t.estado === 'Finalizado' ? 'fin' : '') + '">' + esc(t.estado) + '</span></section>';
+  if (t.puedeEditar) html += '<p class="suave">Toque cada equipo para revisarlo. La foto es obligatoria en todos.</p>';
+  html += '<div class="equipos-lista">' + t.equipos.map((e, i) => {
+    const x = porEquipo[e.equipo];
+    const cuerpo = '<span class="eq-ico">' + iconoEquipo(e.equipo) + '</span><span class="eq-txt"><strong>' + esc(e.equipo) + '</strong>' +
+      (e.ubicacion ? '<small>' + ICO.pin + esc(e.ubicacion) + '</small>' : '') + '</span>' + chipEquipo(x && x.estado);
+    if (t.puedeEditar) return '<a class="equipo-fila" href="#/turno/' + encodeURIComponent(t.id) + '/' + i + '">' + cuerpo + '<span class="eq-ir">' + ICO.derecha + '</span></a>';
+    return '<details class="equipo-fila equipo-ver"' + (x && x.estado !== 'Normal' ? ' open' : '') + '><summary>' + cuerpo + '</summary>' + (x ? inspeccionDetalle(x) : '<p class="suave">Sin revisar.</p>') + '</details>';
+  }).join('') + '</div>';
+  if (t.novedades) html += '<h3 class="subtitulo">Novedades del turno</h3><p class="texto-largo">' + esc(t.novedades) + '</p>';
+  if (t.fin) html += '<p class="suave pequeno">Iniciado ' + esc(fechaCorta(t.inicio)) + ' · finalizado ' + esc(fechaCorta(t.fin)) + '</p>';
+  if (t.puedeEditar) {
+    const listo = hechos === t.equipos.length;
+    html += '<button type="button" class="btn btn-pri btn-ancho btn-finalizar" id="btn-finalizar"' + (listo ? '' : ' aria-disabled="true"') + '>' + ICO.bandera + 'Finalizar recorrido</button>' +
+      (listo ? '' : '<p class="suave pequeno centro">Faltan ' + (t.equipos.length - hechos) + ' equipos por revisar.</p>');
+  }
+  pintar(html);
+  const bf = $('#btn-finalizar');
+  if (bf) bf.addEventListener('click', async () => {
+    if (hechos < t.equipos.length) { mostrarError('Revise todos los equipos antes de finalizar'); return; }
+    const novedades = await pedirTexto({ titulo: 'Finalizar recorrido', mensaje: 'Si hubo algo más durante el turno, escríbalo aquí (opcional).', boton: 'Finalizar turno', placeholder: 'Novedades generales del turno' });
+    if (novedades === null) return;
+    conBoton(bf, 'Finalizando…', async () => {
+      try { const r = await api('finalizarTurno', { id: t.id, novedades }); pantallaTurnoRegistrado(r); refrescarResumen(); }
+      catch (e) { mostrarError(e.message); }
+    });
+  });
+}
+
+function pantallaTurnoRegistrado(r) {
+  ponerBarra('Reporte turno mantenimiento', true);
+  pintar('<section class="turno-ok"><div class="ok-ico">' + ICO.check + '</div><h1>¡Turno registrado!</h1>' +
+    '<p>La información de la ronda quedó guardada correctamente.</p>' +
+    '<dl class="ok-resumen">' + dato('Turno', r.turno) + dato('Fecha', fechaLarga(r.fecha)) + dato('Equipos revisados', String(r.revisados)) +
+    dato('Con observaciones', String(r.conObservaciones)) + dato('Fuera de servicio', String(r.fueraServicio)) + dato('Finalizado', fechaCorta(r.fin)) + '</dl>' +
+    '<a class="btn btn-pri btn-ancho" href="#/">Continuar</a></section>');
+}
+
+async function vistaInspeccion(id, indice) {
+  cargando();
+  const t = await apiRapido('turno', { id });
+  const e = t.equipos[Number(indice)];
+  if (!t.puedeEditar || !e) { location.replace('#/turno/' + encodeURIComponent(id)); return; }
+  ponerBarra('Inspección de equipo', true);
+  const x = t.inspecciones.find((i) => i.equipo === e.equipo);
+  const marcado = (item) => x ? x.verificacion.some((v) => v.item === item && v.ok) : false;
+  let html = '<section class="insp-cab"><span class="insp-ico">' + iconoEquipo(e.equipo) + '</span><div><h1>' + esc(e.equipo) + '</h1>' +
+    (e.ubicacion ? '<p>' + ICO.pin + esc(e.ubicacion) + '</p>' : '') + '<p class="suave">Turno ' + esc(t.turno.toLowerCase()) + ' · ' + esc(fechaLarga(t.fecha)) + '</p></div></section>' +
+    '<form id="form-insp" class="formulario" novalidate>';
+  if (e.parametros.length) html += '<div class="campo"><span class="etiqueta">Parámetros de referencia</span><ul class="parametros">' + e.parametros.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul></div>';
+  if (e.verificaciones.length) {
+    html += '<div class="campo"><span class="etiqueta">Lista de verificación</span><div class="verif-ops">' + e.verificaciones.map((v) =>
+      '<label class="verif-op"><input type="checkbox" name="verif" value="' + esc(v) + '"' + (marcado(v) ? ' checked' : '') + '><span class="verif-caja">' + ICO.check + '</span><span>' + esc(v) + '</span></label>').join('') + '</div></div>';
+  }
+  html += '<div class="campo"><span class="etiqueta">Estado del equipo</span><div class="estado-eq">' +
+    [['Normal', 'eq-normal', ICO.check], ['Con observaciones', 'eq-obs', ICO.alerta], ['Fuera de servicio', 'eq-fuera', '<b class="x">✕</b>']].map(([v, c, ico]) =>
+      '<label class="estado-op ' + c + '"><input type="radio" name="estado" value="' + v + '"' + (x && x.estado === v ? ' checked' : '') + '><span>' + ico + v + '</span></label>').join('') + '</div></div>' +
+    '<label>Observaciones<textarea name="observaciones" rows="3" maxlength="1000" placeholder="Sin novedades.">' + esc(x ? x.observaciones : '') + '</textarea></label>';
+  if (x && x.fotos.length) html += '<div class="campo"><span class="etiqueta">Fotos guardadas</span>' + galeria(x.fotos, 'Foto de ' + e.equipo) + '<p class="suave pequeno">Si agrega fotos nuevas, reemplazan a estas.</p></div>';
+  html += campoFoto('fotos', x && x.fotos.length ? 'Fotos nuevas (opcional, hasta 3)' : 'Registro fotográfico (obligatorio, hasta 3)') +
+    '<button class="btn btn-pri btn-ancho" type="submit">' + ICO.check + 'Guardar inspección</button></form>';
+  pintar(html);
+  const f = $('#form-insp');
+  conectarFoto(f, 'fotos');
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const estado = ($('input[name=estado]:checked', f) || {}).value;
+    if (!estado) { mostrarError('Elija el estado del equipo'); return; }
+    if (estado !== 'Normal' && !f.observaciones.value.trim()) { mostrarError('Escriba las observaciones del equipo'); return; }
+    const nuevas = (f._fotos.fotos || []).length;
+    if (!nuevas && !(x && x.fotos.length)) { mostrarError('La foto del equipo es obligatoria'); return; }
+    await conBoton($('button[type=submit]', f), 'Guardando…', async () => {
+      try {
+        const fotos = await fotosDe(f, 'fotos');
+        await api('guardarInspeccion', { id: t.id, equipo: e.equipo, estado, observaciones: f.observaciones.value.trim(),
+          marcados: $$('input[name=verif]:checked', f).map((c) => c.value), fotos });
+        toast(e.equipo + ': inspección guardada' + (estado !== 'Normal' ? '. El líder fue notificado.' : ''));
+        location.hash = '#/turno/' + encodeURIComponent(t.id);
+      } catch (err) { mostrarError(err.message); }
+    });
+  });
+}
+
+// Historial de turnos (líder de mantenimiento y Admin)
+function rangoPeriodo(p) {
+  const hoy = new Date();
+  if (p === 'hoy') return [diaLocal(hoy), diaLocal(hoy)];
+  if (p === 'semana') return [diaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7))), diaLocal(hoy)];
+  if (p === 'todo') return ['2000-01-01', diaLocal(hoy)];
+  return [diaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), diaLocal(hoy)];
+}
+
+async function vistaHistorialTurnos(periodo) {
+  if (!veTurnos()) { location.replace('#/'); return; }
+  const p = PERIODOS.some((x) => x[0] === periodo) ? periodo : 'semana';
+  ponerBarra('Turnos de mantenimiento', true);
+  document.body.classList.add('en-historial');
+  cargando();
+  const [desde, hasta] = rangoPeriodo(p);
+  const d = await apiRapido('historialTurnos', { desde, hasta });
+  const l = d.lista;
+  const suma = (k) => l.reduce((a, t) => a + (t[k] || 0), 0);
+  let html = cabeceraPagina(ICO.turno, 'Turnos de mantenimiento', 'Rondas de equipos de los técnicos en los turnos de mañana, tarde y noche.') +
+    '<nav class="pestanas">' + PERIODOS.map(([id, t]) => '<a href="#/turnos-historial/' + id + '" class="' + (id === p ? 'activa' : '') + '">' + t + '</a>').join('') + '</nav>' +
+    botonPdf().replace('Descargar historial en PDF', 'Descargar turnos en PDF') +
+    '<section class="kpis">' + kpi('Turnos', l.length, l.filter((t) => t.estado === 'En curso').length + ' en curso') +
+    kpi('Equipos revisados', suma('revisados'), '') + kpi('Con observaciones', suma('conObservaciones'), '') + kpi('Fuera de servicio', suma('fueraServicio'), '') + '</section>';
+  if (!l.length) html += vacio('No hay reportes de turno en este periodo.');
+  let diaActual = '';
+  html += '<div class="turnos-lista">' + l.map((t) => {
+    let cab = '';
+    if (t.fecha !== diaActual) { diaActual = t.fecha; cab = '<h3 class="subtitulo">' + esc(fechaLarga(t.fecha)) + '</h3>'; }
+    const nov = t.conObservaciones + t.fueraServicio;
+    return cab + '<a class="turno-fila" href="#/turno/' + encodeURIComponent(t.id) + '"><span class="turno-ico">' + ICONO_TURNO[t.turno]() + '</span>' +
+      '<span class="turno-fila-txt"><strong>Turno ' + esc(t.turno.toLowerCase()) + '</strong><small>' + ICO.persona + esc(t.tecnicoNombre) + ' · ' + t.revisados + ' equipos</small></span>' +
+      (t.fueraServicio ? '<span class="chip-eq eq-fuera">' + t.fueraServicio + ' fuera de servicio</span>' : '') +
+      (t.conObservaciones ? '<span class="chip-eq eq-obs">' + t.conObservaciones + ' con observaciones</span>' : '') +
+      (!nov && t.estado === 'Finalizado' ? '<span class="chip-eq eq-normal">Sin novedad</span>' : '') +
+      '<span class="ronda-estado ' + (t.estado === 'Finalizado' ? 'fin' : '') + '">' + esc(t.estado) + '</span><span class="eq-ir">' + ICO.derecha + '</span></a>';
+  }).join('') + '</div>';
+  pintar(html);
+  $('#btn-pdf').addEventListener('click', abrirPdfTurnos);
+}
+
+function abrirPdfTurnos() {
+  const r = (p) => rangoPeriodo(p);
+  const hoy = new Date();
+  const lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7));
+  const rangos = {
+    'hoy': r('hoy'), 'esta-semana': r('semana'),
+    'semana-anterior': [diaLocal(new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 7)), diaLocal(new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() - 1))],
+    'este-mes': r('mes'), 'mes-anterior': [diaLocal(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), diaLocal(new Date(hoy.getFullYear(), hoy.getMonth(), 0))], 'todo': r('todo')
+  };
+  const m = abrirModal('<h3>Descargar turnos en PDF</h3>' +
+    '<label>Turno<select id="pdf-turno"><option value="">Todos los turnos</option><option>Mañana</option><option>Tarde</option><option>Noche</option></select></label>' +
+    '<div class="atajos-fecha"><button type="button" data-r="hoy">Hoy</button><button type="button" data-r="esta-semana" class="activo">Esta semana</button><button type="button" data-r="semana-anterior">Semana anterior</button><button type="button" data-r="este-mes">Este mes</button><button type="button" data-r="mes-anterior">Mes anterior</button><button type="button" data-r="todo">Todo</button></div>' +
+    '<div class="fila-fechas"><label>Desde<input type="date" id="pdf-desde" value="' + rangos['esta-semana'][0] + '"></label>' +
+    '<label>Hasta<input type="date" id="pdf-hasta" value="' + rangos['esta-semana'][1] + '"></label></div>' +
+    '<div class="modal-botones"><button type="button" class="btn btn-sec" id="modal-no">Cancelar</button>' +
+    '<button type="button" class="btn btn-pri" id="pdf-generar">Descargar PDF</button></div>');
+  $('#modal-no', m).addEventListener('click', cerrarModal);
+  $$('.atajos-fecha button', m).forEach((b) => b.addEventListener('click', () => {
+    $$('.atajos-fecha button', m).forEach((x) => x.classList.toggle('activo', x === b));
+    $('#pdf-desde', m).value = rangos[b.dataset.r][0]; $('#pdf-hasta', m).value = rangos[b.dataset.r][1];
+  }));
+  const gen = $('#pdf-generar', m);
+  gen.addEventListener('click', () => conBoton(gen, 'Generando…', async () => {
+    try {
+      const desde = $('#pdf-desde', m).value, hasta = $('#pdf-hasta', m).value;
+      if (!desde || !hasta) throw new Error('Elija las dos fechas');
+      const datos = await api('historialTurnos', { desde, hasta, turno: $('#pdf-turno', m).value, conInspecciones: true });
+      if (!datos.lista.length) throw new Error('No hay reportes de turno en ese rango de fechas.');
+      const bytes = await construirPdfTurnos(datos);
+      descargarArchivo(bytes, ('turnos-mantenimiento_' + (datos.turno === 'Todos' ? '' : datos.turno + '_') + (datos.desde <= '2000-01-01' ? 'desde-el-inicio' : datos.desde) + '_a_' + datos.hasta)
+        .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_.-]+/g, '-').toLowerCase() + '.pdf');
+      cerrarModal();
+      toast('PDF descargado: ' + datos.lista.length + ' turnos');
+    } catch (e) { mostrarError(e.message); }
+  }));
+}
+
+const COLOR_EQUIPO_PDF = { 'Normal': [25, 120, 60], 'Con observaciones': [170, 110, 0], 'Fuera de servicio': [192, 40, 30] };
+
+/** PDF del historial de turnos: un bloque por turno con la tabla de sus equipos. */
+async function construirPdfTurnos(datos) {
+  const { PDFSimple } = await import('./pdf.js');
+  const AZUL = [0, 51, 90], NEGRO = [0, 0, 0], LINEA = [0, 40, 80], CLARO = [228, 237, 248];
+  const pdf = new PDFSimple(842, 595);
+  const M = 28, ANCHO = 842 - 2 * M, PIE = 560;
+  let logo = null;
+  try { logo = pdf.agregarImagen(new Uint8Array(await (await fetch('logo-pdf.jpg')).arrayBuffer()), 160, 160); } catch (e) { /* sin logo */ }
+  const lista = datos.lista.slice().sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio));
+  const rango = datos.desde <= '2000-01-01' ? 'Desde el inicio hasta el ' + fechaCorta2(datos.hasta) : 'Del ' + fechaCorta2(datos.desde) + ' al ' + fechaCorta2(datos.hasta);
+  const titulo = 'Reporte de turnos de mantenimiento';
+  const columnas = [{ t: 'Equipo', w: 118 }, { t: 'Estado', w: 82 }, { t: 'Lista de verificación', w: 250 }, { t: 'Observaciones', w: 232 }, { t: 'Fotos', w: 40 }, { t: 'Hora', w: 64 }];
+  const TAM = 7.8, LH = 9.6, PAD = 4;
+  const suma = (k) => lista.reduce((a, t) => a + (t[k] || 0), 0);
+
+  function encabezadoTabla(y) {
+    pdf.rect(M, y, ANCHO, 18, AZUL);
+    let cx = M;
+    columnas.forEach((c, j) => { pdf.texto(cx + PAD, y + 12.5, c.t, 8, { negrita: true, color: [255, 255, 255] }); if (j) pdf.linea(cx, y, cx, y + 18, [255, 255, 255], 0.5); cx += c.w; });
+    return y + 18;
+  }
+  function nuevaPagina(primera) {
+    pdf.nuevaPagina();
+    if (primera) {
+      if (logo) pdf.imagen(logo, M, 22, 46, 46);
+      pdf.texto(M + 58, 42, titulo, 19, { negrita: true, color: AZUL });
+      pdf.texto(M + 58, 60, (CFG.NOMBRE_CLINICA || 'Clínica San José de Cúcuta') + '  ·  Mantenimiento e infraestructura' + (datos.turno !== 'Todos' ? '  ·  Turno ' + datos.turno.toLowerCase() : ''), 10, { color: NEGRO });
+      pdf.texto(M + ANCHO, 42, rango, 10.5, { negrita: true, color: NEGRO, alinear: 'derecha' });
+      pdf.texto(M + ANCHO, 60, 'Generado el ' + fechaPdf(new Date().toISOString(), true) + ' por ' + (datos.generadoPor || ''), 8.5, { color: NEGRO, alinear: 'derecha' });
+      pdf.linea(M, 78, M + ANCHO, 78, AZUL, 1.2);
+      pdf.texto(M, 96, 'Turnos: ' + lista.length + '   ·   Equipos revisados: ' + suma('revisados') + '   ·   Con observaciones: ' + suma('conObservaciones') +
+        '   ·   Fuera de servicio: ' + suma('fueraServicio'), 9, { negrita: true, color: NEGRO });
+      return 108;
+    }
+    if (logo) pdf.imagen(logo, M, 16, 24, 24);
+    pdf.texto(M + 32, 32, titulo + '  ·  ' + rango, 9, { negrita: true, color: AZUL });
+    return 48;
+  }
+
+  let y = nuevaPagina(true);
+  lista.forEach((t) => {
+    // Bloque del turno: franja con los datos y la tabla de equipos
+    const filas = t.inspecciones.map((x) => {
+      const cumple = x.verificacion.filter((v) => v.ok).map((v) => v.item);
+      const noCumple = x.verificacion.filter((v) => !v.ok).map((v) => v.item);
+      const verif = (cumple.length ? 'Cumple: ' + cumple.join(', ') : '') + (noCumple.length ? (cumple.length ? '\n' : '') + 'No cumple: ' + noCumple.join(', ') : '');
+      const celdas = [x.equipo, x.estado, verif || '-', x.observaciones || '-', String(x.fotos.length), fechaPdf(x.fecha, true, true).slice(9)];
+      const lineas = celdas.map((c, j) => pdf.partir(c, columnas[j].w - 2 * PAD, TAM, j === 1));
+      return { x, lineas, alto: Math.max(...lineas.map((l) => l.length)) * LH + 2 * PAD };
+    });
+    const novLineas = t.novedades ? pdf.partir('Novedades del turno: ' + t.novedades, ANCHO - 2 * PAD, 8.2) : [];
+    const altoCab = 22;
+    if (y + altoCab + 18 + (filas[0] ? filas[0].alto : 20) > PIE) y = nuevaPagina(false);
+    y += 6;
+    pdf.rect(M, y, ANCHO, altoCab, CLARO);
+    pdf.linea(M, y, M + ANCHO, y, LINEA, 0.9);
+    pdf.texto(M + PAD, y + 14.5, 'Turno ' + t.turno.toLowerCase() + '  ·  ' + fechaCorta2(t.fecha) + '  ·  Técnico: ' + t.tecnicoNombre, 9.5, { negrita: true, color: NEGRO });
+    pdf.texto(M + ANCHO - PAD, y + 14.5, t.estado + (t.fin ? '  ·  ' + fechaPdf(t.inicio, true, true).slice(9) + ' a ' + fechaPdf(t.fin, true, true).slice(9) : '') + '  ·  ' + t.revisados + ' equipos', 8.5, { color: NEGRO, alinear: 'derecha' });
+    y = encabezadoTabla(y + altoCab);
+    let yIni = y;
+    if (!filas.length) { pdf.texto(M + PAD, y + 13, 'Sin equipos revisados.', TAM, { color: NEGRO }); y += 20; }
+    filas.forEach((f, i) => {
+      if (y + f.alto > PIE) {
+        pdf.linea(M, yIni, M, y, LINEA, 1); pdf.linea(M + ANCHO, yIni, M + ANCHO, y, LINEA, 1);
+        y = encabezadoTabla(nuevaPagina(false)); yIni = y;
+      }
+      if (i % 2 === 1) pdf.rect(M, y, ANCHO, f.alto, [244, 247, 251]);
+      let cx = M;
+      f.lineas.forEach((ls, j) => {
+        const color = j === 1 ? (COLOR_EQUIPO_PDF[f.x.estado] || NEGRO) : NEGRO;
+        ls.forEach((l, k) => pdf.texto(cx + PAD, y + PAD + 7 + k * LH, l, TAM, { negrita: j === 0 || j === 1, color }));
+        if (j) pdf.linea(cx, y, cx, y + f.alto, LINEA, 0.5);
+        cx += columnas[j].w;
+      });
+      pdf.linea(M, y + f.alto, M + ANCHO, y + f.alto, LINEA, 0.9);
+      y += f.alto;
+    });
+    pdf.linea(M, yIni, M, y, LINEA, 1); pdf.linea(M + ANCHO, yIni, M + ANCHO, y, LINEA, 1); pdf.linea(M, y, M + ANCHO, y, LINEA, 1);
+    if (novLineas.length) {
+      if (y + novLineas.length * 11 + 8 > PIE) y = nuevaPagina(false);
+      novLineas.forEach((l, k) => pdf.texto(M + PAD, y + 13 + k * 11, l, 8.2, { color: NEGRO, negrita: k === 0 && false }));
+      y += novLineas.length * 11 + 6;
+    }
+    y += 8;
+  });
+
+  const total = pdf.paginas.length;
+  pdf.paginas.forEach((pag, i) => {
+    pdf.actual = pag;
+    pdf.texto(M, 578, 'Solicitudes CSJ · ' + (CFG.NOMBRE_CLINICA || ''), 7.5, { color: NEGRO });
+    pdf.texto(M + ANCHO, 578, 'Página ' + (i + 1) + ' de ' + total, 7.5, { color: NEGRO, alinear: 'derecha' });
+  });
+  return pdf.generar(titulo + ' - ' + rango);
+}
+
 // ---------------------------- notificaciones ----------------------------
 async function vistaNotificaciones() {
   ponerBarra('Notificaciones', true);
@@ -1354,7 +1759,7 @@ async function vistaNotificaciones() {
   E.noLeidas = r.noLeidas; actualizarContador();
   let html = '<div class="notif-cabeza"><span class="suave">' + (r.noLeidas ? r.noLeidas + ' sin leer' : 'Todo al día') + '</span>' +
     (r.noLeidas ? '<button class="btn-link" id="leer-todas">Marcar todas como leídas</button>' : '') + '</div>';
-  html += r.lista.map((n) => '<a class="notif ' + (n.leida ? '' : 'no-leida') + '" href="' + (n.solicitud ? '#/solicitud/' + encodeURIComponent(n.solicitud) : '#/notificaciones') + '" data-id="' + esc(n.id) + '">' +
+  html += r.lista.map((n) => '<a class="notif ' + (n.leida ? '' : 'no-leida') + '" href="' + (n.solicitud ? rutaDe(n.solicitud) : '#/notificaciones') + '" data-id="' + esc(n.id) + '">' +
     '<div class="notif-titulo">' + esc(n.titulo) + '</div><div class="notif-texto">' + esc(n.mensaje) + '</div>' +
     '<div class="notif-fecha">' + esc(hace(n.fecha)) + '</div></a>').join('') || vacio('No tiene notificaciones.');
   html += avisoPush();
@@ -1386,7 +1791,7 @@ async function cargarFirebase() {
     // Con la app abierta también se muestra el aviso del sistema (con sonido) y vibra.
     mostrarAvisoSistema(n.title || 'Notificación', n.body || '', id);
     toast((n.title || 'Notificación') + (n.body ? ': ' + n.body : ''), {
-      duracion: 8000, accion: id ? () => { location.hash = '#/solicitud/' + encodeURIComponent(id); } : null
+      duracion: 8000, accion: id ? () => { location.hash = rutaDe(id); } : null
     });
     refrescarResumen();
   });
@@ -1404,7 +1809,7 @@ async function mostrarAvisoSistema(titulo, cuerpo, id) {
     await reg.showNotification(titulo, {
       body: cuerpo, icon: base.replace(/[^/]*$/, '') + 'icon-192.png', tag: id || 'general', renotify: true,
       silent: false, vibrate: [300, 100, 300, 100, 300],
-      data: { url: base + (id ? '#/solicitud/' + encodeURIComponent(id) : '#/') }
+      data: { url: base + rutaDe(id) }
     });
   } catch (e) { /* si falla, queda el aviso dentro de la app */ }
 }

@@ -22,7 +22,7 @@
   // La intro sale cada vez que se abre o se recarga la app, y también al volver a la app
   // después de haberla dejado en segundo plano (por lo menos 30 segundos).
   // Si la app se abrió tocando una notificación, va directo a la solicitud sin intro.
-  if (forzar || location.hash.indexOf('#/solicitud/') !== 0) mostrarIntro();
+  if (forzar || !/^#\/(solicitud|turno)\//.test(location.hash)) mostrarIntro();
   var oculta = 0, eligiendoArchivo = false;
   // Al elegir una foto o abrir la cámara la app queda en segundo plano: al volver no se muestra la intro
   document.addEventListener('click', function (e) {
@@ -37,7 +37,7 @@
     if (!oculta || Date.now() - oculta < 30000) return;
     oculta = 0;
     setTimeout(function () {
-      if (location.hash.indexOf('#/solicitud/') === 0) return;               // vino de una notificación
+      if (/^#\/(solicitud|turno)\//.test(location.hash)) return;     // vino de una notificación
       if (document.querySelector('#modal:not([hidden]) .modal-caja')) return; // tenía una ventana abierta
       mostrarIntro();
     }, 350);
