@@ -160,7 +160,8 @@ function pedirTexto(o) {
   return new Promise((resolver) => {
     const m = abrirModal(
       '<h3>' + esc(o.titulo) + '</h3>' + (o.mensaje ? '<p class="suave">' + esc(o.mensaje) + '</p>' : '') +
-      '<textarea id="modal-texto" rows="3" maxlength="500" placeholder="' + esc(o.placeholder || '') + '"></textarea>' +
+      (o.linea ? '<input id="modal-texto" maxlength="' + (o.max || 80) + '" placeholder="' + esc(o.placeholder || '') + '" value="' + esc(o.valor || '') + '" autocomplete="name">'
+        : '<textarea id="modal-texto" rows="3" maxlength="500" placeholder="' + esc(o.placeholder || '') + '">' + esc(o.valor || '') + '</textarea>') +
       '<div class="modal-botones"><button type="button" class="btn btn-sec" id="modal-no">Volver</button>' +
       '<button type="button" class="btn ' + (o.peligro ? 'btn-peligro' : 'btn-pri') + '" id="modal-si">' + esc(o.boton || 'Aceptar') + '</button></div>');
     $('#modal-texto', m).focus();
@@ -607,7 +608,7 @@ async function vistaReportar() {
     cfg.torres.map((t) => '<label class="modulo-op"><input type="radio" name="torre" value="' + esc(t) + '" required><span>' + esc(t) + '</span></label>').join('') +
     '</div></div>' +
     '<label id="campo-servicio" hidden><span id="etiqueta-servicio">Servicio</span><select name="servicio" required></select></label>' +
-    '<div class="fila2"><label>Piso<select name="piso" required><option value="">Elija</option>' +
+    '<div class="fila2"><label>Piso<select name="piso" required><option value="" disabled selected hidden>Elija</option>' +
     cfg.pisos.map((p) => '<option>' + esc(p) + '</option>').join('') + '</select></label>' +
     '<label>Ubicación exacta<input name="ubicacion" required maxlength="120" placeholder="Ej: Habitación 304"></label></div>' +
     '<label>Descripción<textarea name="descripcion" rows="4" required maxlength="1500" placeholder="¿Qué pasa? Sea lo más claro posible."></textarea></label>' +
@@ -631,7 +632,7 @@ async function vistaReportar() {
     const tipos = (cfg.tipos[r.value] || []).slice();
     if (tipos.indexOf('Otro') < 0) tipos.push('Otro');
     f.tipo.disabled = false;
-    f.tipo.innerHTML = '<option value="">Elija una opción</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
+    f.tipo.innerHTML = '<option value="" disabled selected hidden>Elija una opción</option>' + tipos.map((t) => '<option>' + esc(t) + '</option>').join('');
     $('#campo-detalle').hidden = true; f.detalle.innerHTML = '';
     mostrarOtro();
   }));
@@ -640,7 +641,7 @@ async function vistaReportar() {
     const ops = ((detalles[modulo] || {})[f.tipo.value]) || [];
     $('#campo-detalle').hidden = !ops.length;
     $('#etiqueta-detalle').textContent = f.tipo.value; // la lista se titula con la falla elegida
-    f.detalle.innerHTML = ops.length ? '<option value="">Elija una opción</option>' + ops.concat(['Otro']).map((t) => '<option>' + esc(t) + '</option>').join('') : '';
+    f.detalle.innerHTML = ops.length ? '<option value="" disabled selected hidden>Elija una opción</option>' + ops.concat(['Otro']).map((t) => '<option>' + esc(t) + '</option>').join('') : '';
     mostrarOtro();
   });
   f.detalle.addEventListener('change', mostrarOtro);
@@ -648,7 +649,7 @@ async function vistaReportar() {
     const servicios = (cfg.servicios || {})[r.value] || [];
     $('#campo-servicio').hidden = false;
     $('#etiqueta-servicio').textContent = 'Servicio ' + r.value.split(',')[0];
-    f.servicio.innerHTML = '<option value="">Elija el servicio</option>' + servicios.map((x) => '<option>' + esc(x) + '</option>').join('');
+    f.servicio.innerHTML = '<option value="" disabled selected hidden>Elija el servicio</option>' + servicios.map((x) => '<option>' + esc(x) + '</option>').join('');
     f.ubicacion.placeholder = 'Ej: Habitación 304';
   }));
   f.servicio.addEventListener('change', () => {
@@ -751,7 +752,7 @@ async function abrirAsignar(sol) {
   $('#modal-no', m).addEventListener('click', cerrarModal);
   try {
     const lista = await apiRapido('tecnicos', { modulo: sol.modulo });
-    $('#asig-tecnico', m).innerHTML = '<option value="">Elija una persona</option>' + lista.map((t) =>
+    $('#asig-tecnico', m).innerHTML = '<option value="" disabled selected hidden>Elija una persona</option>' + lista.map((t) =>
       '<option value="' + esc(t.usuario) + '">' + esc(t.nombre) + (t.rol === 'Líder' ? ' (líder)' : '') + '</option>').join('');
   } catch (e) { mostrarError(e.message); }
   const b = $('#asig-si', m);
@@ -918,7 +919,7 @@ function conectarAcciones(s, a) {
     apiRapido('tecnicos', { modulo: s.modulo }).then((lista) => {
       const sel = $('#ac-tecnico');
       if (!sel) return;
-      sel.innerHTML = '<option value="">Elija una persona</option>' + lista.map((t) =>
+      sel.innerHTML = '<option value="" disabled selected hidden>Elija una persona</option>' + lista.map((t) =>
         '<option value="' + esc(t.usuario) + '"' + (t.usuario === s.tecnico ? ' selected' : '') + '>' + esc(t.nombre) + (t.rol === 'Líder' ? ' (líder)' : '') + '</option>').join('');
     }).catch((e) => mostrarError(e.message));
     on('#ac-asignar', (b) => {
@@ -1057,6 +1058,8 @@ window.addEventListener('resize', () => { clearTimeout(RESIZE_GRAF); RESIZE_GRAF
 
 function svgLinea(serie, periodo, anchoDisponible) {
   const n = serie.length;
+  // "Todo" puede venir por día o por mes: se decide por la etiqueta (AAAA-MM-DD o AAAA-MM)
+  if (periodo === 'todo' && serie[0] && serie[0].etiqueta.length === 10) periodo = 'dias';
   // Etiquetas de dos líneas: día + mes (o hora, o mes + año)
   const etq = (e) => {
     if (periodo === 'hoy') return [e.slice(0, 2) + ':00', ''];
@@ -1136,7 +1139,7 @@ async function vistaDashboard(periodo) {
   cargando();
   const d = await apiRapido('dashboard', { periodo: p });
   const g = d.general;
-  const unidad = p === 'hoy' ? 'por hora' : p === 'todo' ? 'por mes' : 'por día';
+  const unidad = p === 'hoy' ? 'por hora' : (p === 'todo' && d.serie && d.serie[0] && d.serie[0].etiqueta.length === 7) ? 'por mes' : 'por día';
   const conReportes = d.areas.filter((a) => a.total > 0);
   const menos = d.areas.slice().sort((a, b) => a.total - b.total || a.nombre.localeCompare(b.nombre)).slice(0, 5);
   const personasMenos = d.personas.slice().sort((a, b) => a.total - b.total || a.nombre.localeCompare(b.nombre)).slice(0, 5);
@@ -1465,11 +1468,22 @@ async function vistaTurnos() {
   pintar(html);
   $$('.turno-card').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.id) { location.hash = '#/turno/' + encodeURIComponent(b.dataset.id); return; }
-    conBoton(b, 'Iniciando…', async () => {
-      try { const r = await api('iniciarTurno', { turno: b.dataset.turno }); location.hash = '#/turno/' + encodeURIComponent(r.id); }
-      catch (e) { mostrarError(e.message); }
+    pedirNombreTurno('Turno ' + b.dataset.turno.toLowerCase()).then((nombre) => {
+      if (!nombre) return;
+      conBoton(b, 'Iniciando…', async () => {
+        try { const r = await api('iniciarTurno', { turno: b.dataset.turno, nombre }); location.hash = '#/turno/' + encodeURIComponent(r.id); }
+        catch (e) { mostrarError(e.message); }
+      });
     });
   }));
+}
+
+/** Pide el nombre del técnico que hace el turno (recuerda el último escrito en este celular). */
+async function pedirNombreTurno(titulo, actual) {
+  const nombre = await pedirTexto({ titulo, mensaje: '¿Quién hace el turno? Escriba el nombre del técnico.', boton: 'Continuar', requerido: true,
+    linea: true, placeholder: 'Nombre del técnico', valor: actual || leer('nombreTurno') || nombreSaludo(E.usuario) || '' });
+  if (nombre) guardar('nombreTurno', nombre);
+  return nombre;
 }
 
 /** Detalle de una inspección ya guardada (para consultar). */
@@ -1492,7 +1506,9 @@ async function vistaTurno(id) {
   const propio = E.usuario && t.tecnico === E.usuario.usuario;
   let html = '<section class="ronda-cab"><div class="ronda-ico">' + ICONO_TURNO[t.turno]() + '</div><div class="ronda-txt">' +
     '<h1>Ronda de turno ' + esc(t.turno.toLowerCase()) + '</h1>' +
-    '<p>' + ICO.calendario + esc(fechaLarga(t.fecha)) + (propio ? '' : ' · ' + ICO.persona + esc(t.tecnicoNombre)) + '</p>' +
+    '<p>' + ICO.calendario + esc(fechaLarga(t.fecha)) + '</p>' +
+    '<p class="ronda-tecnico">' + ICO.persona + 'Técnico: <strong>' + esc(t.tecnicoNombre) + '</strong>' +
+      (t.puedeEditar ? '<button type="button" class="btn-link" id="btn-nombre-turno">Cambiar</button>' : '') + '</p>' +
     barraAvance(hechos, total) + '</div>' +
     '<span class="ronda-estado ' + (t.estado === 'Finalizado' ? 'fin' : '') + '">' + esc(t.estado) + '</span></section>';
   if (t.puedeEditar) html += '<p class="suave">Toque cada equipo para revisarlo. La foto es obligatoria en todos.</p>';
@@ -1511,6 +1527,12 @@ async function vistaTurno(id) {
       (listo ? '' : '<p class="suave pequeno centro">Faltan ' + (t.equipos.length - hechos) + ' equipos por revisar.</p>');
   }
   pintar(html);
+  const bn = $('#btn-nombre-turno');
+  if (bn) bn.addEventListener('click', async () => {
+    const nombre = await pedirNombreTurno('Técnico del turno', t.tecnicoNombre);
+    if (!nombre || nombre === t.tecnicoNombre) return;
+    try { await api('nombreTurno', { id: t.id, nombre }); toast('Nombre actualizado'); vistaTurno(t.id); } catch (e) { mostrarError(e.message); }
+  });
   const bf = $('#btn-finalizar');
   if (bf) bf.addEventListener('click', async () => {
     if (hechos < t.equipos.length) { mostrarError('Revise todos los equipos antes de finalizar'); return; }
@@ -1527,7 +1549,7 @@ function pantallaTurnoRegistrado(r) {
   ponerBarra('Reporte turno mantenimiento', true);
   pintar('<section class="turno-ok"><div class="ok-ico">' + ICO.check + '</div><h1>¡Turno registrado!</h1>' +
     '<p>La información de la ronda quedó guardada correctamente.</p>' +
-    '<dl class="ok-resumen">' + dato('Turno', r.turno) + dato('Fecha', fechaLarga(r.fecha)) + dato('Equipos revisados', String(r.revisados)) +
+    '<dl class="ok-resumen">' + dato('Turno', r.turno) + dato('Técnico', r.tecnicoNombre) + dato('Fecha', fechaLarga(r.fecha)) + dato('Equipos revisados', String(r.revisados)) +
     dato('Con observaciones', String(r.conObservaciones)) + dato('Fuera de servicio', String(r.fueraServicio)) + dato('Finalizado', fechaCorta(r.fin)) + '</dl>' +
     '<a class="btn btn-pri btn-ancho" href="#/">Continuar</a></section>');
 }
