@@ -366,6 +366,7 @@ const RUTAS = [
   [/^#\/login$/, vistaLogin],
   [/^#\/?$/, vistaInicio],
   [/^#\/reportar(?:\/(otro))?$/, vistaReportar],
+  [/^#\/reportar\/historial$/, vistaHistorialInternas],
   [/^#\/mis-reportes$/, vistaMisReportes],
   [/^#\/administrar(?:\/([a-z-]+))?$/, vistaAdministrar],
   [/^#\/solicitud\/(.+)$/, vistaDetalle],
@@ -592,6 +593,7 @@ async function vistaInicio() {
 // ------------------------------ reportar ------------------------------
 function pestanasReportar(activa) {
   const tabs = [{ id: 'nuevo', texto: haceInternas() ? textoReportar() : 'Nuevo reporte', href: '#/reportar' }];
+  if (haceInternas() && esLider()) tabs.push({ id: 'historial', texto: 'Historial', href: '#/reportar/historial' });
   if (haceInternas()) tabs.push({ id: 'otro', texto: 'A otro módulo', href: '#/reportar/otro' });
   tabs.push({ id: 'mios', texto: 'Mis reportes', href: '#/mis-reportes' });
   return pestanas(tabs, activa);
@@ -733,6 +735,26 @@ async function vistaReportar(modo) {
   });
 }
 
+/** Historial de las actividades internas del módulo (las que crea el líder y las externas de los técnicos), con PDF. */
+async function vistaHistorialInternas() {
+  if (!(haceInternas() && esLider())) { location.replace('#/reportar'); return; }
+  ponerBarra('Nueva actividad', true);
+  document.body.classList.add('en-historial');
+  cargando();
+  const lista = (await apiRapido('panelModulo', {})).filter((s) => s.origen === 'Interna');
+  const cuenta = (f) => lista.filter(f).length;
+  pintar(pestanasReportar('historial') +
+    '<p class="suave">Todas las actividades internas de ' + esc(E.usuario.modulo) + ': las que usted crea y asigna y las externas que registran los técnicos.</p>' +
+    '<section class="kpis">' + kpi('Actividades', lista.length, '') +
+    kpi('En curso', cuenta((s) => s.estado === 'Asignada' || s.estado === 'En proceso'), cuenta((s) => s.estado === 'Por confirmar') + ' por confirmar') +
+    kpi('En pausa', cuenta((s) => s.estado === 'En pausa'), '') + kpi('Cerradas', cuenta((s) => s.estado === 'Cerrada'), '') + '</section>' +
+    botonPdf().replace('Descargar historial en PDF', 'Descargar actividades internas en PDF') +
+    '<label class="buscador buscador-internas">' + ICO.buscar + '<input type="search" id="buscar-act" placeholder="Buscar actividad…" autocomplete="off"></label>' +
+    '<div id="lista-act" class="lista-act"></div>');
+  $('#btn-pdf').addEventListener('click', () => abrirDescargaPdf({ internas: true }));
+  montarLista(lista, { vacio: 'Todavía no hay actividades internas.' });
+}
+
 async function vistaMisReportes() {
   ponerBarra('Reportar actividades', true);
   cargando();
@@ -821,22 +843,25 @@ async function vistaAdministrar(pestana) {
   const buscador = '<label class="buscador">' + ICO.buscar + '<input type="search" id="buscar-act" placeholder="Buscar actividad…" autocomplete="off"></label>';
   if (!esLider()) {
     const lista = await apiRapido('misActividades');
-    const enMano = (s) => s.estado === 'Asignada' || s.estado === 'En proceso' || s.estado === 'En pausa';
-    const activas = lista.filter(enMano).sort(porPrioridad);
-    const otras = lista.filter((s) => !enMano(s));
-    const p = pestana === 'terminadas' ? 'terminadas' : 'activas';
+    const activas = lista.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso').sort(porPrioridad);
+    const pausadas = lista.filter((s) => s.estado === 'En pausa').sort(porPrioridad);
+    const otras = lista.filter((s) => ['Asignada', 'En proceso', 'En pausa'].indexOf(s.estado) < 0);
+    const p = ['terminadas', 'en-pausa'].indexOf(pestana) >= 0 ? pestana : 'activas';
     pintar(cabeceraPagina(ILU.administrar, 'Administrar actividades', 'Consulta tus actividades asignadas: inícialas y termínalas con evidencia.') +
       '<div class="barra-act">' + pestanasAct([
         { id: 'activas', texto: 'Por hacer', href: '#/administrar/activas', n: activas.length, ico: ICO.play },
+        { id: 'en-pausa', texto: 'En pausa', href: '#/administrar/en-pausa', n: pausadas.length, ico: ICO.pausa },
         { id: 'terminadas', texto: 'Terminadas', href: '#/administrar/terminadas', ico: ICO.pasado }
       ], p) + buscador + '</div><div id="lista-act" class="lista-act"></div>');
-    montarLista(p === 'activas' ? activas : otras, { vacio: p === 'activas' ? 'No tiene actividades pendientes.' : 'Aún no ha terminado actividades.' });
+    montarLista(p === 'activas' ? activas : p === 'en-pausa' ? pausadas : otras, {
+      vacio: p === 'activas' ? 'No tiene actividades pendientes.' : p === 'en-pausa' ? 'No tiene actividades en pausa.' : 'Aún no ha terminado actividades.' });
     return;
   }
   const [lista, mias] = await Promise.all([apiRapido('panelModulo', {}), apiRapido('misActividades')]);
   const grupos = {
     'por-asignar': lista.filter((s) => s.estado === 'Pendiente' || s.estado === 'Reabierta').sort(porPrioridad),
-    'en-curso': lista.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso' || s.estado === 'En pausa'),
+    'en-curso': lista.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso'),
+    'en-pausa': lista.filter((s) => s.estado === 'En pausa').sort(porPrioridad),
     'por-confirmar': lista.filter((s) => s.estado === 'Por confirmar'),
     'historial': lista.filter((s) => s.estado === 'Cerrada' || s.estado === 'Cancelada'),
     'mias': mias.filter((s) => s.estado === 'Asignada' || s.estado === 'En proceso' || s.estado === 'En pausa')
@@ -845,12 +870,13 @@ async function vistaAdministrar(pestana) {
   const tabs = [
     { id: 'por-asignar', texto: 'Por asignar', href: '#/administrar/por-asignar', n: grupos['por-asignar'].length, ico: ICO.actividades },
     { id: 'en-curso', texto: 'En curso', href: '#/administrar/en-curso', n: grupos['en-curso'].length, ico: ICO.play },
+    { id: 'en-pausa', texto: 'En pausa', href: '#/administrar/en-pausa', n: grupos['en-pausa'].length, ico: ICO.pausa },
     { id: 'por-confirmar', texto: 'Por confirmar', href: '#/administrar/por-confirmar', n: grupos['por-confirmar'].length, ico: ICO.confirmar },
     { id: 'historial', texto: 'Historial', href: '#/administrar/historial', ico: ICO.pasado }
   ];
   if (grupos.mias.length || p === 'mias') tabs.push({ id: 'mias', texto: 'Mías', href: '#/administrar/mias', n: grupos.mias.length, ico: ICO.mia });
   const textosVacios = {
-    'por-asignar': 'No hay solicitudes por asignar.', 'en-curso': 'No hay actividades en curso.',
+    'por-asignar': 'No hay solicitudes por asignar.', 'en-curso': 'No hay actividades en curso.', 'en-pausa': 'No hay actividades en pausa.',
     'por-confirmar': 'No hay actividades terminadas esperando su confirmación.', 'historial': 'El historial está vacío.',
     'mias': 'No tiene actividades asignadas.'
   };
@@ -1289,11 +1315,12 @@ const ICONO_PDF = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="
 function botonPdf() {
   return '<button type="button" class="btn btn-sec btn-ancho btn-pdf" id="btn-pdf">' + ICONO_PDF + 'Descargar historial en PDF</button>';
 }
-function conectarBotonPdf() { const b = $('#btn-pdf'); if (b) b.addEventListener('click', abrirDescargaPdf); }
+function conectarBotonPdf() { const b = $('#btn-pdf'); if (b) b.addEventListener('click', () => abrirDescargaPdf()); }
 
 function diaLocal(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
 
-function abrirDescargaPdf() {
+function abrirDescargaPdf(opciones) {
+  const internas = !!(opciones && opciones.internas); // solo las actividades internas del módulo (Nueva actividad)
   const hoy = new Date();
   const lunes = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7));
   const rangos = {
@@ -1304,12 +1331,12 @@ function abrirDescargaPdf() {
     'este-ano': [diaLocal(new Date(hoy.getFullYear(), 0, 1)), diaLocal(hoy)],
     'todo': ['2000-01-01', diaLocal(hoy)]
   };
-  const m = abrirModal('<h3>Descargar historial en PDF</h3>' +
+  const m = abrirModal('<h3>' + (internas ? 'Descargar actividades internas en PDF' : 'Descargar historial en PDF') + '</h3>' +
     '<div class="pdf-tipo" role="radiogroup" aria-label="Qué descargar">' +
-      '<label><input type="radio" name="pdf-tipo" value="todos" checked><span><strong>Todos los reportes</strong><small>Cualquier estado: pendientes, asignados, en proceso, por confirmar, cerrados y cancelados. Según la fecha del reporte.</small></span></label>' +
+      '<label><input type="radio" name="pdf-tipo" value="todos" checked><span><strong>' + (internas ? 'Todas las actividades internas' : 'Todos los reportes') + '</strong><small>Cualquier estado: ' + (internas ? '' : 'pendientes, ') + 'asignados, en proceso, en pausa, por confirmar, cerrados y cancelados. Según la fecha ' + (internas ? 'de creación' : 'del reporte') + '.</small></span></label>' +
       '<label><input type="radio" name="pdf-tipo" value="terminadas"><span><strong>Solo actividades terminadas</strong><small>Las cerradas (confirmadas por el líder), según la fecha de cierre.</small></span></label>' +
     '</div>' +
-    (esAdmin() ? '<label>Módulo<select id="pdf-modulo"><option value="Todos">Todos los módulos</option>' +
+    (esAdmin() && !internas ? '<label>Módulo<select id="pdf-modulo"><option value="Todos">Todos los módulos</option>' +
       E.config.modulos.map((x) => '<option>' + esc(x) + '</option>').join('') + '</select></label>' :
       '<p>Módulo: <strong>' + esc(E.usuario.modulo) + '</strong></p>') +
     '<div class="atajos-fecha"><button type="button" data-r="esta-semana">Esta semana</button><button type="button" data-r="semana-anterior">Semana anterior</button><button type="button" data-r="este-mes" class="activo">Este mes</button><button type="button" data-r="mes-anterior">Mes anterior</button><button type="button" data-r="este-ano">Este año</button><button type="button" data-r="todo">Todo</button></div>' +
@@ -1328,10 +1355,10 @@ function abrirDescargaPdf() {
       const desde = $('#pdf-desde', m).value, hasta = $('#pdf-hasta', m).value;
       if (!desde || !hasta) throw new Error('Elija las dos fechas');
       const todos = $('input[name=pdf-tipo]:checked', m).value === 'todos';
-      const datos = await api('terminadas', { desde, hasta, todos, modulo: esAdmin() ? $('#pdf-modulo', m).value : '' });
-      if (!datos.lista.length) throw new Error(todos ? 'No hay reportes en ese rango de fechas.' : 'No hay actividades terminadas en ese rango de fechas.');
+      const datos = await api('terminadas', { desde, hasta, todos, internas, modulo: esAdmin() && !internas ? $('#pdf-modulo', m).value : '' });
+      if (!datos.lista.length) throw new Error(internas ? 'No hay actividades internas en ese rango de fechas.' : todos ? 'No hay reportes en ese rango de fechas.' : 'No hay actividades terminadas en ese rango de fechas.');
       const bytes = await construirPdfTerminadas(datos);
-      const nombre = ((todos ? 'historial-reportes_' : 'actividades-terminadas_') + datos.modulo + '_' + (datos.desde <= '2000-01-01' ? 'desde-el-inicio' : datos.desde) + '_a_' + datos.hasta)
+      const nombre = ((internas ? 'actividades-internas_' : todos ? 'historial-reportes_' : 'actividades-terminadas_') + datos.modulo + '_' + (datos.desde <= '2000-01-01' ? 'desde-el-inicio' : datos.desde) + '_a_' + datos.hasta)
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_.-]+/g, '-').toLowerCase() + '.pdf';
       descargarArchivo(bytes, nombre);
       cerrarModal();
@@ -1377,7 +1404,7 @@ async function construirPdfTerminadas(datos) {
   const desdeInicio = datos.desde <= '2000-01-01';
   const rango = (todos ? 'Reportados ' : 'Cerradas ') + (desdeInicio ? 'desde el inicio hasta el ' + fechaCorta2(datos.hasta) : 'del ' + fechaCorta2(datos.desde) + ' al ' + fechaCorta2(datos.hasta));
   const moduloTxt = datos.modulo === 'Todos' ? 'Todos los módulos' : datos.modulo;
-  const titulo = todos ? 'Historial de reportes' : 'Actividades terminadas';
+  const titulo = datos.internas ? (todos ? 'Historial de actividades internas' : 'Actividades internas terminadas') : todos ? 'Historial de reportes' : 'Actividades terminadas';
 
   const columnas = todos ? [
     { t: 'ID', w: 46 }, { t: 'Fechas', w: 82 }, { t: 'Área / reportó', w: 86 }, { t: 'Ubicación', w: 92 },
@@ -1400,7 +1427,7 @@ async function construirPdfTerminadas(datos) {
       x.prioridad
     ];
     if (todos) c.push(x.estado || '');
-    c.push(x.descripcion, (x.trabajo || '') + (x.comentario ? '\nComentario del líder: ' + x.comentario : ''), x.tecnico || (todos ? 'Sin asignar' : ''));
+    c.push(x.descripcion, (x.motivoPausa ? 'En pausa: ' + x.motivoPausa + (x.trabajo || x.comentario ? '\n' : '') : '') + (x.trabajo || '') + (x.comentario ? '\nComentario del líder: ' + x.comentario : ''), x.tecnico || (todos ? 'Sin asignar' : ''));
     return c;
   };
 
@@ -1429,7 +1456,7 @@ async function construirPdfTerminadas(datos) {
       if (todos) {
         const cuenta = (est) => lista.filter((x) => est.indexOf(x.estado) >= 0).length;
         resumen = 'Total: ' + lista.length + ' reportes   ·   Pendientes: ' + cuenta(['Pendiente', 'Reabierta']) +
-          '   ·   En curso: ' + cuenta(['Asignada', 'En proceso']) + '   ·   Por confirmar: ' + cuenta(['Por confirmar']) +
+          '   ·   En curso: ' + cuenta(['Asignada', 'En proceso']) + '   ·   En pausa: ' + cuenta(['En pausa']) + '   ·   Por confirmar: ' + cuenta(['Por confirmar']) +
           '   ·   Cerradas: ' + cuenta(['Cerrada']) + '   ·   Canceladas: ' + cuenta(['Cancelada']);
       } else {
         resumen = 'Total: ' + lista.length + ' actividades terminadas   ·   Tiempo promedio de cierre: ' + duracion(promedio);

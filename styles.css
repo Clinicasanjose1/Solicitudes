@@ -932,3 +932,4 @@ body.en-pagina { background: #f1f5fa; }
 .tabla-lect td { font-weight: 700; }
 .tabla-lect td:first-child, .tabla-lect td:nth-child(2) { font-weight: 600; }
 .tabla-lect tbody tr:nth-child(even) { background: #f4f8fe; }
+.buscador-internas { margin: 14px 0 12px; max-width: 420px; }
